@@ -2,21 +2,13 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>WebXR Monkey Sandbox</title>
-  <script src="https://aframe.io"></script>
-  <style>
-    body { margin: 0; overflow: hidden; }
-  </style>
+  <title>Monkey Sandbox VR</title>
+  <script src="https://jsdelivr.net"></script>
 </head>
-<body>
+<body style="margin:0; overflow:hidden;">
 
 <script>
-  // 1. GORILLA LOCOMOTION
   AFRAME.registerComponent('monkey-locomotion', {
-    schema: {
-      pushForce: { type: 'number', default: 1.8 },
-      gravity: { type: 'number', default: -9.8 }
-    },
     init: function () {
       this.leftHand = document.querySelector('#leftHand');
       this.rightHand = document.querySelector('#rightHand');
@@ -44,33 +36,69 @@
 
       if (leftTouching || rightTouching) {
         this.velocity.set(0, 0, 0);
-        if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(this.data.pushForce));
-        if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(this.data.pushForce));
+        if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(1.8));
+        if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(1.8));
       } else {
-        this.velocity.y += this.data.gravity * dt;
+        this.velocity.y += -9.8 * dt;
       }
 
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
 
-      if (rigPos.y </a-box>
-      <a-sphere position="0 1.55 0" radius="0.28" color="#d2a679"></a-sphere>
-      <a-box position="-0.45 0.9 0" width="0.2" height="0.85" depth="0.2" color="#222"></a-box>
-      <a-box position="0.45 0.9 0" width="0.2" height="0.85" depth="0.2" color="#222"></a-box>
-      <a-box position="-0.18 0.25 0" width="0.2" height="0.5" depth="0.2" color="#111"></a-box>
-      <a-box position="0.18 0.25 0" width="0.2" height="0.5" depth="0.2" color="#111"></a-box>
-    `;
+      if (0 > rigPos.y) {
+        rigPos.y = 0;
+        this.velocity.y = 0;
+      }
+
+      rigPos.x = THREE.MathUtils.clamp(rigPos.x, -18, 18);
+      rigPos.z = THREE.MathUtils.clamp(rigPos.z, -18, 18);
+
+      this.prevLeft.copy(leftPos);
+      this.prevRight.copy(rightPos);
+    },
+    checkCollision: function (handPos) {
+      if (0.15 >= handPos.y) return true;
+      for (let el of this.climbables) {
+        let box = new THREE.Box3().setFromObject(el.object3D);
+        box.expandByScalar(0.15);
+        if (box.containsPoint(handPos)) return true;
+      }
+      return false;
+    }
+  });
+
+  function spawnNPC() {
+    const scene = document.querySelector('a-scene');
+    const rig = document.querySelector('#rig').object3D.position;
+    const npc = document.createElement('a-entity');
+    npc.setAttribute('class', 'npc');
+    npc.setAttribute('position', (rig.x + (Math.random() * 4 - 2)) + ' 0 ' + (rig.z - 3));
+
+    const parts = [
+      { tag: 'a-box', pos: '0 0.85 0', w: 0.6, h: 0.85, d: 0.4, c: '#222' },
+      { tag: 'a-sphere', pos: '0 1.55 0', r: 0.28, c: '#d2a679' },
+      { tag: 'a-box', pos: '-0.45 0.9 0', w: 0.2, h: 0.85, d: 0.2, c: '#222' },
+      { tag: 'a-box', pos: '0.45 0.9 0', w: 0.2, h: 0.85, d: 0.2, c: '#222' }
+    ];
+
+    parts.forEach(p => {
+      let el = document.createElement(p.tag);
+      el.setAttribute('position', p.pos);
+      el.setAttribute('color', p.c);
+      if (p.w) { el.setAttribute('width', p.w); el.setAttribute('height', p.h); el.setAttribute('depth', p.d); }
+      if (p.r) { el.setAttribute('radius', p.r); }
+      npc.appendChild(el);
+    });
 
     npc.dataset.hp = 100;
     scene.appendChild(npc);
   }
 
   function clearNPCs() {
-    document.querySelectorAll('.npc').forEach(npc => npc.remove());
+    document.querySelectorAll('.npc').forEach(n => n.remove());
     document.querySelectorAll('.splatter').forEach(s => s.remove());
   }
 
-  // 3. PUNCH & COMBAT EFFECTS
   AFRAME.registerComponent('punch-detector', {
     init: function () {
       this.prevPos = new THREE.Vector3();
@@ -86,8 +114,7 @@
           let npcPos = new THREE.Vector3();
           npc.object3D.getWorldPosition(npcPos);
           npcPos.y += 1.0;
-
-          if (currPos.distanceTo(npcPos) < 0.8) {
+          if (0.8 > currPos.distanceTo(npcPos)) {
             damageNPC(npc, currPos);
           }
         });
@@ -105,16 +132,16 @@
     npc.dataset.hp = hp;
 
     const scene = document.querySelector('a-scene');
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i !== 10; i++) {
       let drop = document.createElement('a-sphere');
       drop.setAttribute('class', 'splatter');
       drop.setAttribute('radius', Math.random() * 0.08 + 0.03);
       drop.setAttribute('color', '#8a0303');
-      drop.setAttribute('position', `${hitPos.x + (Math.random()-0.5)*0.5} ${hitPos.y + (Math.random()-0.5)*0.5} ${hitPos.z + (Math.random()-0.5)*0.5}`);
+      drop.setAttribute('position', (hitPos.x + (Math.random()-0.5)*0.5) + ' ' + (hitPos.y + (Math.random()-0.5)*0.5) + ' ' + (hitPos.z + (Math.random()-0.5)*0.5));
       scene.appendChild(drop);
     }
 
-    if (hp <= 0) {
+    if (0 >= hp) {
       npc.setAttribute('rotation', '90 0 0');
       npc.object3D.position.y = 0.2;
       setTimeout(() => { if (npc) npc.remove(); }, 3000);
@@ -126,51 +153,44 @@
   <a-light type="ambient" color="#bbb"></a-light>
   <a-light type="directional" position="-1 4 2" intensity="0.8"></a-light>
 
-  <!-- PLAYER RIG -->
   
     <a-camera position="0 1.6 0"></a-camera>
 
-    <!-- LEFT HAND + WRIST MENU -->
     
+      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
       
         <a-plane width="0.26" height="0.16" color="#111" opacity="0.9"></a-plane>
-        
         <a-box class="ui-btn" position="0 0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#2e7d32" onclick="spawnNPC()">
           <a-text value="SPAWN NPC" align="center" width="0.8" position="0 0 0.01"></a-text>
         </a-box>
-        
         <a-box class="ui-btn" position="0 -0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#c62828" onclick="clearNPCs()">
           <a-text value="CLEAR ALL" align="center" width="0.8" position="0 0 0.01"></a-text>
         </a-box>
       
     
 
-    <!-- RIGHT HAND + LASER POINTER -->
+    
+      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
     
   
 
-  <!-- FOREST MAP -->
   <a-plane rotation="-90 0 0" width="40" height="40" color="#3b7a2a"></a-plane>
 
-  <!-- Canyon Walls -->
   <a-box position="0 5 -20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
   <a-box position="0 5 20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
   <a-box position="-20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
   <a-box position="20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
 
-  <!-- Tree 1 -->
   <a-box position="-5 4 -5" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="-3.5 3 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="-6.5 5.5 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-sphere position="-5 8.5 -5" radius="3.5" color="#225518"></a-sphere>
 
-  <!-- Tree 2 -->
   <a-box position="6 4 -8" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="4.5 2.5 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="7.5 4.8 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-sphere position="6 8.5 -8" radius="3.5" color="#225518"></a-sphere>
 
-  <!-- Center Treehouse Platform -->
   <a-box position="0 3.5 -10" width="5" height="0.4" depth="5" color="#6e472b" class="climbable"></a-box>
   <a-box position="0 1.75 -10" width="1.2" height="3.5" depth="1.2" color="#4a2e1b" class="climbable"></a-box>
 </a-scene>
