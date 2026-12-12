@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <title>WebXR Monkey Sandbox</title>
-  <!-- Load A-Frame for WebXR 6DoF -->
   <script src="https://aframe.io"></script>
   <style>
     body { margin: 0; overflow: hidden; }
@@ -12,7 +11,7 @@
 <body>
 
 <script>
-  // 1. GORILLA LOCOMOTION COMPONENT
+  // 1. GORILLA LOCOMOTION
   AFRAME.registerComponent('monkey-locomotion', {
     schema: {
       pushForce: { type: 'number', default: 1.8 },
@@ -48,21 +47,20 @@
         if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(this.data.pushForce));
         if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(this.data.pushForce));
       } else {
-        // Apply Gravity in mid-air
         this.velocity.y += this.data.gravity * dt;
       }
 
-      // Move Player Rig
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
 
-      // Floor boundary
       if (rigPos.y </a-box>
-      <a-sphere position="0 1.45 0" radius="0.3" color="#d2a679"></a-sphere>
-      <a-box position="-0.45 0.9 0" width="0.2" height="0.9" depth="0.2" color="#333"></a-box>
-      <a-box position="0.45 0.9 0" width="0.2" height="0.9" depth="0.2" color="#333"></a-box>
+      <a-sphere position="0 1.55 0" radius="0.28" color="#d2a679"></a-sphere>
+      <a-box position="-0.45 0.9 0" width="0.2" height="0.85" depth="0.2" color="#222"></a-box>
+      <a-box position="0.45 0.9 0" width="0.2" height="0.85" depth="0.2" color="#222"></a-box>
+      <a-box position="-0.18 0.25 0" width="0.2" height="0.5" depth="0.2" color="#111"></a-box>
+      <a-box position="0.18 0.25 0" width="0.2" height="0.5" depth="0.2" color="#111"></a-box>
     `;
-    
+
     npc.dataset.hp = 100;
     scene.appendChild(npc);
   }
@@ -72,7 +70,7 @@
     document.querySelectorAll('.splatter').forEach(s => s.remove());
   }
 
-  // Hand Punch Detection & Impact Effects
+  // 3. PUNCH & COMBAT EFFECTS
   AFRAME.registerComponent('punch-detector', {
     init: function () {
       this.prevPos = new THREE.Vector3();
@@ -83,13 +81,13 @@
       this.el.object3D.getWorldPosition(currPos);
       let speed = currPos.distanceTo(this.prevPos) / dt;
 
-      if (speed > 2.2) { // Fast punch threshold
+      if (speed > 2.2) {
         document.querySelectorAll('.npc').forEach(npc => {
           let npcPos = new THREE.Vector3();
           npc.object3D.getWorldPosition(npcPos);
           npcPos.y += 1.0;
 
-          if (currPos.distanceTo(npcPos) < 0.7) {
+          if (currPos.distanceTo(npcPos) < 0.8) {
             damageNPC(npc, currPos);
           }
         });
@@ -101,23 +99,21 @@
   function damageNPC(npc, hitPos) {
     if (npc.dataset.cooldown === "true") return;
     npc.dataset.cooldown = "true";
-    setTimeout(() => { if(npc) npc.dataset.cooldown = "false"; }, 300);
+    setTimeout(() => { if (npc) npc.dataset.cooldown = "false"; }, 250);
 
     let hp = parseInt(npc.dataset.hp) - 35;
     npc.dataset.hp = hp;
 
-    // Spawn Red Impact Particles
     const scene = document.querySelector('a-scene');
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       let drop = document.createElement('a-sphere');
       drop.setAttribute('class', 'splatter');
       drop.setAttribute('radius', Math.random() * 0.08 + 0.03);
       drop.setAttribute('color', '#8a0303');
-      drop.setAttribute('position', `${hitPos.x + (Math.random()-0.5)*0.4} ${hitPos.y + (Math.random()-0.5)*0.4} ${hitPos.z + (Math.random()-0.5)*0.4}`);
+      drop.setAttribute('position', `${hitPos.x + (Math.random()-0.5)*0.5} ${hitPos.y + (Math.random()-0.5)*0.5} ${hitPos.z + (Math.random()-0.5)*0.5}`);
       scene.appendChild(drop);
     }
 
-    // Knockback & Defeat
     if (hp <= 0) {
       npc.setAttribute('rotation', '90 0 0');
       npc.object3D.position.y = 0.2;
@@ -127,44 +123,33 @@
 </script>
 
 <a-scene background="color: #87CEEB">
-  <!-- Lighting -->
   <a-light type="ambient" color="#bbb"></a-light>
   <a-light type="directional" position="-1 4 2" intensity="0.8"></a-light>
 
-  <!-- PLAYER RIG (6DoF + Monkey Movement) -->
+  <!-- PLAYER RIG -->
   
     <a-camera position="0 1.6 0"></a-camera>
+
+    <!-- LEFT HAND + WRIST MENU -->
     
-    <!-- Left Hand + Wrist Sandbox Menu -->
-    
-      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
       
-      <!-- Wrist Menu UI -->
-      
-        <a-plane width="0.25" height="0.16" color="#111" opacity="0.85"></a-plane>
+        <a-plane width="0.26" height="0.16" color="#111" opacity="0.9"></a-plane>
         
-        <!-- Spawn Button -->
-        <a-box class="ui-btn" position="0 0.035 0.01" width="0.2" height="0.05" depth="0.01" color="#2e7d32"
-               onclick="spawnNPC()">
+        <a-box class="ui-btn" position="0 0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#2e7d32" onclick="spawnNPC()">
           <a-text value="SPAWN NPC" align="center" width="0.8" position="0 0 0.01"></a-text>
         </a-box>
         
-        <!-- Clear Button -->
-        <a-box class="ui-btn" position="0 -0.035 0.01" width="0.2" height="0.05" depth="0.01" color="#c62828"
-               onclick="clearNPCs()">
+        <a-box class="ui-btn" position="0 -0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#c62828" onclick="clearNPCs()">
           <a-text value="CLEAR ALL" align="center" width="0.8" position="0 0 0.01"></a-text>
         </a-box>
       
     
 
-    <!-- Right Hand + Laser Pointer for Menu -->
-    
-      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
+    <!-- RIGHT HAND + LASER POINTER -->
     
   
 
-  <!-- GORILLA TAG STYLE FOREST ARENA -->
-  <!-- Grass Floor -->
+  <!-- FOREST MAP -->
   <a-plane rotation="-90 0 0" width="40" height="40" color="#3b7a2a"></a-plane>
 
   <!-- Canyon Walls -->
@@ -173,13 +158,13 @@
   <a-box position="-20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
   <a-box position="20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
 
-  <!-- Climbable Tree 1 & Branches -->
+  <!-- Tree 1 -->
   <a-box position="-5 4 -5" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="-3.5 3 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="-6.5 5.5 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-sphere position="-5 8.5 -5" radius="3.5" color="#225518"></a-sphere>
 
-  <!-- Climbable Tree 2 & Branches -->
+  <!-- Tree 2 -->
   <a-box position="6 4 -8" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="4.5 2.5 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
   <a-box position="7.5 4.8 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
@@ -188,7 +173,6 @@
   <!-- Center Treehouse Platform -->
   <a-box position="0 3.5 -10" width="5" height="0.4" depth="5" color="#6e472b" class="climbable"></a-box>
   <a-box position="0 1.75 -10" width="1.2" height="3.5" depth="1.2" color="#4a2e1b" class="climbable"></a-box>
-
 </a-scene>
 
 </body>
