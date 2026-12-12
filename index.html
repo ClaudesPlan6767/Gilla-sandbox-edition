@@ -44,7 +44,7 @@
 
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
-                        if (0 > rigPos.y) {
+          if (0 > rigPos.y) {
         rigPos.y = 0;
         this.velocity.y = 0;
       }
@@ -56,21 +56,23 @@
       this.prevRight.copy(rightPos);
     },
     checkCollision: function (handPos) {
-      if (0.25 >= handPos.y) return true;
+      if (0.2 >= handPos.y) return true;
       for (let el of this.climbables) {
         let box = new THREE.Box3().setFromObject(el.object3D);
-        box.expandByScalar(0.18);
+        box.expandByScalar(0.16);
         if (box.containsPoint(handPos)) return true;
       }
       return false;
     }
   });
 
-  // Override tick to prevent frame-1 orbit launch and clamp max speed
+  // Fixed Locomotion: Local hand velocity + ground friction + no tree bounce
   AFRAME.components['monkey-locomotion'].Component.prototype.tick = function (time, delta) {
     if (!this.leftHand || !this.rightHand) {
       this.leftHand = document.querySelector('#leftHand');
       this.rightHand = document.querySelector('#rightHand');
+      this.leftCtrl = document.querySelector('#leftCtrl');
+      this.rightCtrl = document.querySelector('#rightCtrl');
       return;
     }
     let dt = Math.min(delta / 1000, 0.05);
@@ -80,47 +82,77 @@
       this.climbables = Array.from(document.querySelectorAll('.climbable'));
     }
 
-    let leftPos = new THREE.Vector3();
-    let rightPos = new THREE.Vector3();
-    this.leftHand.object3D.getWorldPosition(leftPos);
-    this.rightHand.object3D.getWorldPosition(rightPos);
+    let leftWorld = new THREE.Vector3();
+    let rightWorld = new THREE.Vector3();
+    this.leftHand.object3D.getWorldPosition(leftWorld);
+    this.rightHand.object3D.getWorldPosition(rightWorld);
+
+    // Use local controller position so body movement doesn't cause tree bounce
+    let leftLocal = this.leftCtrl.object3D.position.clone();
+    let rightLocal = this.rightCtrl.object3D.position.clone();
 
     if (!this.initializedPos) {
-      if (0.01 > leftPos.lengthSq() && 0.01 > rightPos.lengthSq()) return;
-      this.prevLeft.copy(leftPos);
-      this.prevRight.copy(rightPos);
+      if (0.01 > leftLocal.lengthSq() && 0.01 > rightLocal.lengthSq()) return;
+      this.prevLeft.copy(leftLocal);
+      this.prevRight.copy(rightLocal);
       this.initializedPos = true;
       return;
     }
 
-    let leftVel = leftPos.clone().sub(this.prevLeft).divideScalar(dt);
-    let rightVel = rightPos.clone().sub(this.prevRight).divideScalar(dt);
+    let leftVel = leftLocal.clone().sub(this.prevLeft).divideScalar(dt);
+    let rightVel = rightLocal.clone().sub(this.prevRight).divideScalar(dt);
 
-    let leftTouching = this.checkCollision(leftPos);
-    let rightTouching = this.checkCollision(rightPos);
+    let leftTouching = this.checkCollision(leftWorld);
+    let rightTouching = this.checkCollision(rightWorld);
+    let rigPos = this.el.object3D.position;
 
     if (leftTouching || rightTouching) {
-      this.velocity.set(0, 0, 0);
-      if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(1.6));
-      if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(1.6));
-      this.velocity.clampLength(0, 12);
+      // Stop sliding when gripping a surface, only push from active arm swing
+      this.velocity.multiplyScalar(0.5);
+      if (leftTouching && leftVel.length() > 0.35) {
+        this.velocity.sub(leftVel.multiplyScalar(1.55));
+      }
+      if (rightTouching && rightVel.length() > 0.35) {
+        this.velocity.sub(rightVel.multiplyScalar(1.55));
+      }
+      this.velocity.clampLength(0, 11);
     } else {
-      this.velocity.y += -9.8 * dt;
+      this.velocity.y += -11.5 * dt;
     }
 
-    let rigPos = this.el.object3D.position;
     rigPos.addScaledVector(this.velocity, dt);
 
-    if (0 > rigPos.y) {
+    // Stop infinite sliding when landing on the ground
+    if (0 >= rigPos.y) {
       rigPos.y = 0;
-      this.velocity.y = 0;
+      if (0 > this.velocity.y) this.velocity.y = 0;
+      if (!leftTouching && !rightTouching) {
+        this.velocity.x *= 0.72;
+        this.velocity.z *= 0.72;
+      }
+    }
+
+    // Keep player from clipping inside tree trunks
+    for (let el of this.climbables) {
+      let box = new THREE.Box3().setFromObject(el.object3D);
+      let playerCenter = new THREE.Vector3(rigPos.x, rigPos.y + 0.8, rigPos.z);
+      if (box.containsPoint(playerCenter)) {
+        let center = new THREE.Vector3();
+        box.getCenter(center);
+        let pushOut = playerCenter.sub(center);
+        pushOut.y = 0;
+        if (pushOut.lengthSq() > 0.0001) {
+          pushOut.normalize().multiplyScalar(0.08);
+          rigPos.add(pushOut);
+        }
+      }
     }
 
     rigPos.x = THREE.MathUtils.clamp(rigPos.x, -18, 18);
     rigPos.z = THREE.MathUtils.clamp(rigPos.z, -18, 18);
 
-    this.prevLeft.copy(leftPos);
-    this.prevRight.copy(rightPos);
+    this.prevLeft.copy(leftLocal);
+    this.prevRight.copy(rightLocal);
   };
 
   AFRAME.registerComponent('punch-detector', {
@@ -216,25 +248,26 @@
     cam.setAttribute('position', '0 1.6 0');
     rig.appendChild(cam);
 
-    // Left Controller + Aligned Gorilla Arm + Wrist Menu
+    // Left Controller + Extra-Long Gorilla Arm + Wrist Menu
     const leftCtrl = document.createElement('a-entity');
+    leftCtrl.setAttribute('id', 'leftCtrl');
     leftCtrl.setAttribute('oculus-touch-controls', 'hand: left');
 
     const leftHand = document.createElement('a-entity');
     leftHand.setAttribute('id', 'leftHand');
-    leftHand.setAttribute('position', '0 -0.18 -0.22');
+    leftHand.setAttribute('position', '0 -0.58 -0.35');
     leftHand.setAttribute('punch-detector', '');
 
     const leftSphere = document.createElement('a-sphere');
-    leftSphere.setAttribute('radius', '0.09');
+    leftSphere.setAttribute('radius', '0.11');
     leftSphere.setAttribute('color', '#5c3a21');
     leftHand.appendChild(leftSphere);
 
     const leftForearm = document.createElement('a-cylinder');
-    leftForearm.setAttribute('radius', '0.06');
-    leftForearm.setAttribute('height', '0.65');
-    leftForearm.setAttribute('position', '0 0.22 0.25');
-    leftForearm.setAttribute('rotation', '50 0 0');
+    leftForearm.setAttribute('radius', '0.065');
+    leftForearm.setAttribute('height', '0.95');
+    leftForearm.setAttribute('position', '0 0.35 0.22');
+    leftForearm.setAttribute('rotation', '32 0 0');
     leftForearm.setAttribute('color', '#4a2e1b');
     leftHand.appendChild(leftForearm);
 
@@ -284,8 +317,9 @@
     leftCtrl.appendChild(menu);
     rig.appendChild(leftCtrl);
 
-    // Right Controller + Aligned Gorilla Arm + Working Trigger Laser
+    // Right Controller + Extra-Long Gorilla Arm + Trigger Laser
     const rightCtrl = document.createElement('a-entity');
+    rightCtrl.setAttribute('id', 'rightCtrl');
     rightCtrl.setAttribute('oculus-touch-controls', 'hand: right');
     rightCtrl.setAttribute('raycaster', 'objects: .ui-btn; far: 3; showLine: true');
     rightCtrl.setAttribute('line', 'color: #00ff00; opacity: 0.9');
@@ -299,19 +333,19 @@
 
     const rightHand = document.createElement('a-entity');
     rightHand.setAttribute('id', 'rightHand');
-    rightHand.setAttribute('position', '0 -0.18 -0.22');
+    rightHand.setAttribute('position', '0 -0.58 -0.35');
     rightHand.setAttribute('punch-detector', '');
 
     const rightSphere = document.createElement('a-sphere');
-    rightSphere.setAttribute('radius', '0.09');
+    rightSphere.setAttribute('radius', '0.11');
     rightSphere.setAttribute('color', '#5c3a21');
     rightHand.appendChild(rightSphere);
 
     const rightForearm = document.createElement('a-cylinder');
-    rightForearm.setAttribute('radius', '0.06');
-    rightForearm.setAttribute('height', '0.65');
-    rightForearm.setAttribute('position', '0 0.22 0.25');
-    rightForearm.setAttribute('rotation', '50 0 0');
+    rightForearm.setAttribute('radius', '0.065');
+    rightForearm.setAttribute('height', '0.95');
+    rightForearm.setAttribute('position', '0 0.35 0.22');
+    rightForearm.setAttribute('rotation', '32 0 0');
     rightForearm.setAttribute('color', '#4a2e1b');
     rightHand.appendChild(rightForearm);
 
