@@ -138,6 +138,70 @@
       mesh.setAttribute('height', shoulder.distanceTo(hPos));
     }
   });
+      // Perimeter Walls & Raised Wooden Platform
+    addBox(scene, '0 2 -20', [40, 4, 1], '#5D4037');
+    addBox(scene, '0 2 20', [40, 4, 1], '#5D4037');
+    addBox(scene, '-20 2 0', [1, 4, 40], '#5D4037');
+    addBox(scene, '20 2 0', [1, 4, 40], '#5D4037');
+    addBox(scene, '0 1.4 -10', [6, 0.3, 4], '#8D6E63');
+    addBox(scene, '-2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
+    addBox(scene, '2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
+
+    spawnTree(scene, -6, -5); spawnTree(scene, 6, -6); spawnTree(scene, -9, -12); spawnTree(scene, 8, -13);
+    spawnTree(scene, -12, 2); spawnTree(scene, 11, 3); spawnTree(scene, -5, 9); spawnTree(scene, 7, 10);
+
+    // Stretching Monke Arms + Floor-Reaching Hand Meshes
+    function makeArm(wId, mId, hId) {
+      let wrap = document.createElement('a-entity'); wrap.setAttribute('id', wId);
+      let mesh = document.createElement('a-cylinder'); mesh.setAttribute('id', mId);
+      mesh.setAttribute('radius', '0.052'); mesh.setAttribute('color', '#79441E'); mesh.setAttribute('rotation', '90 0 0');
+      wrap.appendChild(mesh); scene.appendChild(wrap);
+      let handSphere = document.createElement('a-sphere'); handSphere.setAttribute('id', hId);
+      handSphere.setAttribute('radius', '0.085'); handSphere.setAttribute('color', '#8D5524');
+      scene.appendChild(handSphere);
+    }
+    makeArm('leftArmWrap', 'leftArmMesh', 'leftHandMesh');
+    makeArm('rightArmWrap', 'rightArmMesh', 'rightHandMesh');
+
+    let rig = document.createElement('a-entity');
+    rig.setAttribute('id', 'rig'); rig.setAttribute('monke-movement', '');
+    let cam = document.createElement('a-camera'); cam.setAttribute('position', '0 1.6 0');
+
+    let lH = document.createElement('a-entity'); lH.setAttribute('id', 'leftHand'); lH.setAttribute('oculus-touch-controls', 'hand: left');
+    let menu = document.createElement('a-entity'); menu.setAttribute('id', 'wristMenu');
+    menu.setAttribute('position', '0.06 0.16 -0.04'); menu.setAttribute('rotation', '-30 35 0');
+    addBox(menu, '0 0 0', [0.27, 0.36, 0.01], '#1E1E1E');
+    addMenuBtn(menu, 0.14, 'SPAWN NPC', '#2E7D32', 'spawn-npc');
+    addMenuBtn(menu, 0.085, 'PISTOL', '#1565C0', 'gun-pistol');
+    addMenuBtn(menu, 0.03, 'SHOTGUN', '#EF6C00', 'gun-shotgun');
+    addMenuBtn(menu, -0.025, 'HIDE GUN', '#555555', 'gun-none');
+    addMenuBtn(menu, -0.08, 'CLEAR NPCS', '#C62828', 'clear-npc');
+    addMenuBtn(menu, -0.135, 'CLOSE (X/Y)', '#333333', 'close-menu');
+    lH.appendChild(menu);
+
+    let rH = document.createElement('a-entity'); rH.setAttribute('id', 'rightHand'); rH.setAttribute('oculus-touch-controls', 'hand: right');
+    rH.setAttribute('vr-gun', ''); rH.setAttribute('raycaster', 'objects: .collidable; showLine: true; lineColor: red');
+
+    let pistol = document.createElement('a-entity'); pistol.setAttribute('id', 'pistolModel'); pistol.setAttribute('visible', 'true'); pistol.setAttribute('position', '0 -0.02 -0.1');
+    addBox(pistol, '0 0 0', [0.05, 0.07, 0.25], '#222');
+    addBox(pistol, '0 -0.07 0.07', [0.045, 0.12, 0.06], '#111');
+
+    let shotgun = document.createElement('a-entity'); shotgun.setAttribute('id', 'shotgunModel'); shotgun.setAttribute('visible', 'false'); shotgun.setAttribute('position', '0 -0.02 -0.2');
+    addBox(shotgun, '0 0.02 0', [0.06, 0.07, 0.55], '#333');
+    addBox(shotgun, '0 -0.03 0.12', [0.055, 0.11, 0.18], '#5D4037');
+
+    rH.append(pistol, shotgun);
+    rig.append(cam, lH, rH);
+    scene.appendChild(rig);
+    document.body.appendChild(scene);
+
+    spawnNPC(-1.5, -4.5);
+    spawnNPC(1.8, -5.5);
+  });
+</script>
+</body>
+</html>
+
     // Perimeter Walls & Raised Wooden Platform
     addBox(scene, '0 2 -20', [40, 4, 1], '#5D4037');
     addBox(scene, '0 2 20', [40, 4, 1], '#5D4037');
