@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Monkey Sandbox VR</title>
-  <script src="https://jsdelivr.net"></script>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
 </head>
 <body style="margin:0; overflow:hidden;">
 
@@ -44,7 +44,6 @@
 
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
-
       if (0 > rigPos.y) {
         rigPos.y = 0;
         this.velocity.y = 0;
@@ -64,6 +63,30 @@
         if (box.containsPoint(handPos)) return true;
       }
       return false;
+    }
+  });
+
+  AFRAME.registerComponent('punch-detector', {
+    init: function () {
+      this.prevPos = new THREE.Vector3();
+    },
+    tick: function (time, delta) {
+      let dt = Math.min(delta / 1000, 0.05);
+      let currPos = new THREE.Vector3();
+      this.el.object3D.getWorldPosition(currPos);
+      let speed = currPos.distanceTo(this.prevPos) / dt;
+
+      if (speed > 2.2) {
+        document.querySelectorAll('.npc').forEach(npc => {
+          let npcPos = new THREE.Vector3();
+          npc.object3D.getWorldPosition(npcPos);
+          npcPos.y += 1.0;
+          if (0.8 > currPos.distanceTo(npcPos)) {
+            damageNPC(npc, currPos);
+          }
+        });
+      }
+      this.prevPos.copy(currPos);
     }
   });
 
@@ -99,30 +122,6 @@
     document.querySelectorAll('.splatter').forEach(s => s.remove());
   }
 
-  AFRAME.registerComponent('punch-detector', {
-    init: function () {
-      this.prevPos = new THREE.Vector3();
-    },
-    tick: function (time, delta) {
-      let dt = Math.min(delta / 1000, 0.05);
-      let currPos = new THREE.Vector3();
-      this.el.object3D.getWorldPosition(currPos);
-      let speed = currPos.distanceTo(this.prevPos) / dt;
-
-      if (speed > 2.2) {
-        document.querySelectorAll('.npc').forEach(npc => {
-          let npcPos = new THREE.Vector3();
-          npc.object3D.getWorldPosition(npcPos);
-          npcPos.y += 1.0;
-          if (0.8 > currPos.distanceTo(npcPos)) {
-            damageNPC(npc, currPos);
-          }
-        });
-      }
-      this.prevPos.copy(currPos);
-    }
-  });
-
   function damageNPC(npc, hitPos) {
     if (npc.dataset.cooldown === "true") return;
     npc.dataset.cooldown = "true";
@@ -132,7 +131,7 @@
     npc.dataset.hp = hp;
 
     const scene = document.querySelector('a-scene');
-    for (let i = 0; i !== 10; i++) {
+    for (let i = 0; 10 > i; i++) {
       let drop = document.createElement('a-sphere');
       drop.setAttribute('class', 'splatter');
       drop.setAttribute('radius', Math.random() * 0.08 + 0.03);
@@ -147,32 +146,93 @@
       setTimeout(() => { if (npc) npc.remove(); }, 3000);
     }
   }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const scene = document.querySelector('a-scene');
+    const rig = document.createElement('a-entity');
+    rig.setAttribute('id', 'rig');
+    rig.setAttribute('monkey-locomotion', '');
+    rig.setAttribute('position', '0 0 5');
+
+    const cam = document.createElement('a-camera');
+    cam.setAttribute('position', '0 1.6 0');
+    rig.appendChild(cam);
+
+    const leftHand = document.createElement('a-entity');
+    leftHand.setAttribute('id', 'leftHand');
+    leftHand.setAttribute('oculus-touch-controls', 'hand: left');
+    leftHand.setAttribute('punch-detector', '');
+
+    const leftSphere = document.createElement('a-sphere');
+    leftSphere.setAttribute('radius', '0.08');
+    leftSphere.setAttribute('color', '#ffcc99');
+    leftHand.appendChild(leftSphere);
+
+    const menu = document.createElement('a-plane');
+    menu.setAttribute('position', '0 0.12 -0.05');
+    menu.setAttribute('rotation', '-45 0 0');
+    menu.setAttribute('width', '0.26');
+    menu.setAttribute('height', '0.16');
+    menu.setAttribute('color', '#111');
+    menu.setAttribute('opacity', '0.9');
+
+    const spawnBtn = document.createElement('a-box');
+    spawnBtn.setAttribute('class', 'ui-btn');
+    spawnBtn.setAttribute('position', '0 0.035 0.01');
+    spawnBtn.setAttribute('width', '0.22');
+    spawnBtn.setAttribute('height', '0.05');
+    spawnBtn.setAttribute('depth', '0.01');
+    spawnBtn.setAttribute('color', '#2e7d32');
+    spawnBtn.addEventListener('click', spawnNPC);
+
+    const spawnTxt = document.createElement('a-text');
+    spawnTxt.setAttribute('value', 'SPAWN NPC');
+    spawnTxt.setAttribute('align', 'center');
+    spawnTxt.setAttribute('width', '0.8');
+    spawnTxt.setAttribute('position', '0 0 0.01');
+    spawnBtn.appendChild(spawnTxt);
+    menu.appendChild(spawnBtn);
+
+    const clearBtn = document.createElement('a-box');
+    clearBtn.setAttribute('class', 'ui-btn');
+    clearBtn.setAttribute('position', '0 -0.035 0.01');
+    clearBtn.setAttribute('width', '0.22');
+    clearBtn.setAttribute('height', '0.05');
+    clearBtn.setAttribute('depth', '0.01');
+    clearBtn.setAttribute('color', '#c62828');
+    clearBtn.addEventListener('click', clearNPCs);
+
+    const clearTxt = document.createElement('a-text');
+    clearTxt.setAttribute('value', 'CLEAR ALL');
+    clearTxt.setAttribute('align', 'center');
+    clearTxt.setAttribute('width', '0.8');
+    clearTxt.setAttribute('position', '0 0 0.01');
+    clearBtn.appendChild(clearTxt);
+    menu.appendChild(clearBtn);
+
+    leftHand.appendChild(menu);
+    rig.appendChild(leftHand);
+
+    const rightHand = document.createElement('a-entity');
+    rightHand.setAttribute('id', 'rightHand');
+    rightHand.setAttribute('oculus-touch-controls', 'hand: right');
+    rightHand.setAttribute('punch-detector', '');
+    rightHand.setAttribute('raycaster', 'objects: .ui-btn; far: 2');
+    rightHand.setAttribute('line', 'color: white; opacity: 0.6');
+
+    const rightSphere = document.createElement('a-sphere');
+    rightSphere.setAttribute('radius', '0.08');
+    rightSphere.setAttribute('color', '#ffcc99');
+    rightHand.appendChild(rightSphere);
+
+    rig.appendChild(rightHand);
+    scene.appendChild(rig);
+  });
 </script>
 
 <a-scene background="color: #87CEEB">
   <a-light type="ambient" color="#bbb"></a-light>
   <a-light type="directional" position="-1 4 2" intensity="0.8"></a-light>
-
-  
-    <a-camera position="0 1.6 0"></a-camera>
-
-    
-      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
-      
-        <a-plane width="0.26" height="0.16" color="#111" opacity="0.9"></a-plane>
-        <a-box class="ui-btn" position="0 0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#2e7d32" onclick="spawnNPC()">
-          <a-text value="SPAWN NPC" align="center" width="0.8" position="0 0 0.01"></a-text>
-        </a-box>
-        <a-box class="ui-btn" position="0 -0.035 0.01" width="0.22" height="0.05" depth="0.01" color="#c62828" onclick="clearNPCs()">
-          <a-text value="CLEAR ALL" align="center" width="0.8" position="0 0 0.01"></a-text>
-        </a-box>
-      
-    
-
-    
-      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
-    
-  
 
   <a-plane rotation="-90 0 0" width="40" height="40" color="#3b7a2a"></a-plane>
 
