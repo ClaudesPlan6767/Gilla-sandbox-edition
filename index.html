@@ -44,7 +44,7 @@
 
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
-      if (0 > rigPos.y) {
+            if (0 > rigPos.y) {
         rigPos.y = 0;
         this.velocity.y = 0;
       }
@@ -147,8 +147,10 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  function buildPlayer() {
     const scene = document.querySelector('a-scene');
+    if (!scene || document.querySelector('#rig')) return;
+
     const rig = document.createElement('a-entity');
     rig.setAttribute('id', 'rig');
     rig.setAttribute('monkey-locomotion', '');
@@ -227,7 +229,9 @@
 
     rig.appendChild(rightHand);
     scene.appendChild(rig);
-  });
+  }
+
+  setTimeout(buildPlayer, 500);
 </script>
 
 <a-scene background="color: #87CEEB">
