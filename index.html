@@ -2,266 +2,194 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Gilla Sandbox Edition</title>
+  <title>WebXR Monkey Sandbox</title>
+  <!-- Load A-Frame for WebXR 6DoF -->
+  <script src="https://aframe.io"></script>
+  <style>
+    body { margin: 0; overflow: hidden; }
+  </style>
 </head>
-<body style="margin:0;overflow:hidden;">
-<script>
-  const domain = 'aframe' + '.io';
-  const path = '/releases/1.6.0/aframe.min.js';
-  document.write('<scr' + 'ipt src="https://' + domain + path + '"></scr' + 'ipt>');
-</script>
-<script>
-  let currentWeapon = 'pistol';
+<body>
 
-  // 1. LONG-ARM MONKE LOCOMOTION (Hands reach your floor & stretch!)
-  AFRAME.registerComponent('monke-movement', {
+<script>
+  // 1. GORILLA LOCOMOTION COMPONENT
+  AFRAME.registerComponent('monkey-locomotion', {
+    schema: {
+      pushForce: { type: 'number', default: 1.8 },
+      gravity: { type: 'number', default: -9.8 }
+    },
     init: function () {
-      this.left = document.getElementById('leftHand');
-      this.right = document.getElementById('rightHand');
-      this.cam = document.querySelector('a-camera');
-      this.pL = new THREE.Vector3();
-      this.pR = new THREE.Vector3();
-      this.vel = new THREE.Vector3();
-      this.sx = 0; this.sy = 0; this.canTurn = true;
-
-      if (this.left) {
-        this.left.addEventListener('thumbstickmoved', e => { this.sx = e.detail.x; this.sy = e.detail.y; });
-        this.left.addEventListener('ybuttondown', () => toggleWristMenu());
-        this.left.addEventListener('xbuttondown', () => toggleWristMenu());
-      }
-      if (this.right) {
-        this.right.addEventListener('thumbstickmoved', e => {
-          if (Math.abs(e.detail.x) > 0.65 && this.canTurn) {
-            this.el.object3D.rotation.y -= Math.sign(e.detail.x) * (Math.PI / 4);
-            this.canTurn = false;
-          } else if (Math.abs(e.detail.x) < 0.25) {
-            this.canTurn = true;
-          }
-        });
-      }
+      this.leftHand = document.querySelector('#leftHand');
+      this.rightHand = document.querySelector('#rightHand');
+      this.prevLeft = new THREE.Vector3();
+      this.prevRight = new THREE.Vector3();
+      this.velocity = new THREE.Vector3(0, 0, 0);
+      this.climbables = [];
     },
-    getStretchedHandPos: function (hand, outVec) {
-      let camPos = new THREE.Vector3();
-      let rawPos = new THREE.Vector3();
-      this.cam.object3D.getWorldPosition(camPos);
-      hand.object3D.getWorldPosition(rawPos);
-      // Stretch reach 1.55x from shoulder/head so your hands touch the floor easily
-      let diff = rawPos.clone().sub(camPos).multiplyScalar(1.55);
-      outVec.copy(camPos).add(diff);
-      if (outVec.y < this.el.object3D.position.y + 0.08) {
-        outVec.y = this.el.object3D.position.y + 0.08;
-      }
-    },
-    tick: function (t, d) {
-      let dt = d / 1000;
-      if (dt > 0.1 || dt <= 0) return;
-      let rig = this.el.object3D.position;
-
-      this.pushHand(this.left, this.pL, 'leftHandMesh', dt);
-      this.pushHand(this.right, this.pR, 'rightHandMesh', dt);
-
-      // Fixed non-inverted left joystick walk
-      if (Math.abs(this.sx) > 0.15 || Math.abs(this.sy) > 0.15) {
-        let forward = new THREE.Vector3();
-        this.cam.object3D.getWorldDirection(forward);
-        forward.y = 0; forward.normalize();
-        let right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), forward).normalize();
-        rig.addScaledVector(forward, this.sy * 4.5 * dt);
-        rig.addScaledVector(right, this.sx * 4.5 * dt);
+    tick: function (time, delta) {
+      let dt = Math.min(delta / 1000, 0.05);
+      if (this.climbables.length === 0) {
+        this.climbables = Array.from(document.querySelectorAll('.climbable'));
       }
 
-      rig.addScaledVector(this.vel, dt);
-      if (rig.y > 0) {
-        this.vel.y -= 13.0 * dt;
+      let leftPos = new THREE.Vector3();
+      let rightPos = new THREE.Vector3();
+      this.leftHand.object3D.getWorldPosition(leftPos);
+      this.rightHand.object3D.getWorldPosition(rightPos);
+
+      let leftVel = leftPos.clone().sub(this.prevLeft).divideScalar(dt);
+      let rightVel = rightPos.clone().sub(this.prevRight).divideScalar(dt);
+
+      let leftTouching = this.checkCollision(leftPos);
+      let rightTouching = this.checkCollision(rightPos);
+
+      if (leftTouching || rightTouching) {
+        this.velocity.set(0, 0, 0);
+        if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(this.data.pushForce));
+        if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(this.data.pushForce));
       } else {
-        rig.y = 0;
-        if (this.vel.y < 0) this.vel.y = 0;
-        this.vel.x *= 0.84;
-        this.vel.z *= 0.84;
+        // Apply Gravity in mid-air
+        this.velocity.y += this.data.gravity * dt;
       }
 
-      rig.x = Math.max(-18, Math.min(18, rig.x));
-      rig.z = Math.max(-18, Math.min(18, rig.z));
-    },
-    pushHand: function (hand, prev, meshId, dt) {
-      if (!hand) return;
-      let cur = new THREE.Vector3();
-      this.getStretchedHandPos(hand, cur);
+      // Move Player Rig
+      let rigPos = this.el.object3D.position;
+      rigPos.addScaledVector(this.velocity, dt);
 
-      let mesh = document.getElementById(meshId);
-      if (mesh) mesh.object3D.position.copy(cur);
-
-      if (prev.lengthSq() > 0) {
-        let onFloor = cur.y <= (this.el.object3D.position.y + 0.16);
-        let onTree = false;
-        document.querySelectorAll('.tree').forEach(tr => {
-          let tp = new THREE.Vector3(); tr.object3D.getWorldPosition(tp);
-          if (Math.hypot(cur.x - tp.x, cur.z - tp.z) < 0.95 && cur.y < 6.5) onTree = true;
-        });
-
-        if (onFloor || onTree) {
-          let v = cur.clone().sub(prev).divideScalar(dt);
-          if (v.length() > 0.5) {
-            this.vel.x = -v.x * 1.9;
-            this.vel.z = -v.z * 1.9;
-            if (v.y < -0.45) this.vel.y = Math.min(9.0, -v.y * 1.5);
-          }
-        }
-      }
-      prev.copy(cur);
-    }
-  });
-
-  function toggleWristMenu() {
-    let menu = document.getElementById('wristMenu');
-    if (menu) menu.setAttribute('visible', !menu.getAttribute('visible'));
+      // Floor boundary
+      if (rigPos.y </a-box>
+      <a-sphere position="0 1.45 0" radius="0.3" color="#d2a679"></a-sphere>
+      <a-box position="-0.45 0.9 0" width="0.2" height="0.9" depth="0.2" color="#333"></a-box>
+      <a-box position="0.45 0.9 0" width="0.2" height="0.9" depth="0.2" color="#333"></a-box>
+    `;
+    
+    npc.dataset.hp = 100;
+    scene.appendChild(npc);
   }
 
-  // 2. STRETCHING MONKE ARMS (Connects shoulders directly to floor-reaching hands)
-  AFRAME.registerComponent('vr-arms', {
-    tick: function () {
-      let cam = document.querySelector('a-camera').object3D;
-      this.updateArm('leftArmWrap', 'leftArmMesh', 'leftHandMesh', cam, -0.24);
-      this.updateArm('rightArmWrap', 'rightArmMesh', 'rightHandMesh', cam, 0.24);
+  function clearNPCs() {
+    document.querySelectorAll('.npc').forEach(npc => npc.remove());
+    document.querySelectorAll('.splatter').forEach(s => s.remove());
+  }
+
+  // Hand Punch Detection & Impact Effects
+  AFRAME.registerComponent('punch-detector', {
+    init: function () {
+      this.prevPos = new THREE.Vector3();
     },
-    updateArm: function (wrapId, meshId, handMeshId, cam, offsetX) {
-      let wrap = document.getElementById(wrapId);
-      let mesh = document.getElementById(meshId);
-      let handMesh = document.getElementById(handMeshId);
-      if (!wrap || !mesh || !handMesh) return;
-      let shoulder = new THREE.Vector3(offsetX, -0.22, 0.08);
-      cam.localToWorld(shoulder);
-      let hPos = handMesh.object3D.position;
-      let mid = shoulder.clone().add(hPos).multiplyScalar(0.5);
-      wrap.object3D.position.copy(mid);
-      wrap.object3D.lookAt(hPos);
-      mesh.setAttribute('height', shoulder.distanceTo(hPos));
+    tick: function (time, delta) {
+      let dt = Math.min(delta / 1000, 0.05);
+      let currPos = new THREE.Vector3();
+      this.el.object3D.getWorldPosition(currPos);
+      let speed = currPos.distanceTo(this.prevPos) / dt;
+
+      if (speed > 2.2) { // Fast punch threshold
+        document.querySelectorAll('.npc').forEach(npc => {
+          let npcPos = new THREE.Vector3();
+          npc.object3D.getWorldPosition(npcPos);
+          npcPos.y += 1.0;
+
+          if (currPos.distanceTo(npcPos) < 0.7) {
+            damageNPC(npc, currPos);
+          }
+        });
+      }
+      this.prevPos.copy(currPos);
     }
   });
-      // Perimeter Walls & Raised Wooden Platform
-    addBox(scene, '0 2 -20', [40, 4, 1], '#5D4037');
-    addBox(scene, '0 2 20', [40, 4, 1], '#5D4037');
-    addBox(scene, '-20 2 0', [1, 4, 40], '#5D4037');
-    addBox(scene, '20 2 0', [1, 4, 40], '#5D4037');
-    addBox(scene, '0 1.4 -10', [6, 0.3, 4], '#8D6E63');
-    addBox(scene, '-2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
-    addBox(scene, '2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
 
-    spawnTree(scene, -6, -5); spawnTree(scene, 6, -6); spawnTree(scene, -9, -12); spawnTree(scene, 8, -13);
-    spawnTree(scene, -12, 2); spawnTree(scene, 11, 3); spawnTree(scene, -5, 9); spawnTree(scene, 7, 10);
+  function damageNPC(npc, hitPos) {
+    if (npc.dataset.cooldown === "true") return;
+    npc.dataset.cooldown = "true";
+    setTimeout(() => { if(npc) npc.dataset.cooldown = "false"; }, 300);
 
-    // Stretching Monke Arms + Floor-Reaching Hand Meshes
-    function makeArm(wId, mId, hId) {
-      let wrap = document.createElement('a-entity'); wrap.setAttribute('id', wId);
-      let mesh = document.createElement('a-cylinder'); mesh.setAttribute('id', mId);
-      mesh.setAttribute('radius', '0.052'); mesh.setAttribute('color', '#79441E'); mesh.setAttribute('rotation', '90 0 0');
-      wrap.appendChild(mesh); scene.appendChild(wrap);
-      let handSphere = document.createElement('a-sphere'); handSphere.setAttribute('id', hId);
-      handSphere.setAttribute('radius', '0.085'); handSphere.setAttribute('color', '#8D5524');
-      scene.appendChild(handSphere);
+    let hp = parseInt(npc.dataset.hp) - 35;
+    npc.dataset.hp = hp;
+
+    // Spawn Red Impact Particles
+    const scene = document.querySelector('a-scene');
+    for (let i = 0; i < 8; i++) {
+      let drop = document.createElement('a-sphere');
+      drop.setAttribute('class', 'splatter');
+      drop.setAttribute('radius', Math.random() * 0.08 + 0.03);
+      drop.setAttribute('color', '#8a0303');
+      drop.setAttribute('position', `${hitPos.x + (Math.random()-0.5)*0.4} ${hitPos.y + (Math.random()-0.5)*0.4} ${hitPos.z + (Math.random()-0.5)*0.4}`);
+      scene.appendChild(drop);
     }
-    makeArm('leftArmWrap', 'leftArmMesh', 'leftHandMesh');
-    makeArm('rightArmWrap', 'rightArmMesh', 'rightHandMesh');
 
-    let rig = document.createElement('a-entity');
-    rig.setAttribute('id', 'rig'); rig.setAttribute('monke-movement', '');
-    let cam = document.createElement('a-camera'); cam.setAttribute('position', '0 1.6 0');
-
-    let lH = document.createElement('a-entity'); lH.setAttribute('id', 'leftHand'); lH.setAttribute('oculus-touch-controls', 'hand: left');
-    let menu = document.createElement('a-entity'); menu.setAttribute('id', 'wristMenu');
-    menu.setAttribute('position', '0.06 0.16 -0.04'); menu.setAttribute('rotation', '-30 35 0');
-    addBox(menu, '0 0 0', [0.27, 0.36, 0.01], '#1E1E1E');
-    addMenuBtn(menu, 0.14, 'SPAWN NPC', '#2E7D32', 'spawn-npc');
-    addMenuBtn(menu, 0.085, 'PISTOL', '#1565C0', 'gun-pistol');
-    addMenuBtn(menu, 0.03, 'SHOTGUN', '#EF6C00', 'gun-shotgun');
-    addMenuBtn(menu, -0.025, 'HIDE GUN', '#555555', 'gun-none');
-    addMenuBtn(menu, -0.08, 'CLEAR NPCS', '#C62828', 'clear-npc');
-    addMenuBtn(menu, -0.135, 'CLOSE (X/Y)', '#333333', 'close-menu');
-    lH.appendChild(menu);
-
-    let rH = document.createElement('a-entity'); rH.setAttribute('id', 'rightHand'); rH.setAttribute('oculus-touch-controls', 'hand: right');
-    rH.setAttribute('vr-gun', ''); rH.setAttribute('raycaster', 'objects: .collidable; showLine: true; lineColor: red');
-
-    let pistol = document.createElement('a-entity'); pistol.setAttribute('id', 'pistolModel'); pistol.setAttribute('visible', 'true'); pistol.setAttribute('position', '0 -0.02 -0.1');
-    addBox(pistol, '0 0 0', [0.05, 0.07, 0.25], '#222');
-    addBox(pistol, '0 -0.07 0.07', [0.045, 0.12, 0.06], '#111');
-
-    let shotgun = document.createElement('a-entity'); shotgun.setAttribute('id', 'shotgunModel'); shotgun.setAttribute('visible', 'false'); shotgun.setAttribute('position', '0 -0.02 -0.2');
-    addBox(shotgun, '0 0.02 0', [0.06, 0.07, 0.55], '#333');
-    addBox(shotgun, '0 -0.03 0.12', [0.055, 0.11, 0.18], '#5D4037');
-
-    rH.append(pistol, shotgun);
-    rig.append(cam, lH, rH);
-    scene.appendChild(rig);
-    document.body.appendChild(scene);
-
-    spawnNPC(-1.5, -4.5);
-    spawnNPC(1.8, -5.5);
-  });
+    // Knockback & Defeat
+    if (hp <= 0) {
+      npc.setAttribute('rotation', '90 0 0');
+      npc.object3D.position.y = 0.2;
+      setTimeout(() => { if (npc) npc.remove(); }, 3000);
+    }
+  }
 </script>
-</body>
-</html>
 
-    // Perimeter Walls & Raised Wooden Platform
-    addBox(scene, '0 2 -20', [40, 4, 1], '#5D4037');
-    addBox(scene, '0 2 20', [40, 4, 1], '#5D4037');
-    addBox(scene, '-20 2 0', [1, 4, 40], '#5D4037');
-    addBox(scene, '20 2 0', [1, 4, 40], '#5D4037');
-    addBox(scene, '0 1.4 -10', [6, 0.3, 4], '#8D6E63');
-    addBox(scene, '-2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
-    addBox(scene, '2.7 0.7 -10', [0.3, 1.4, 0.3], '#4E342E');
+<a-scene background="color: #87CEEB">
+  <!-- Lighting -->
+  <a-light type="ambient" color="#bbb"></a-light>
+  <a-light type="directional" position="-1 4 2" intensity="0.8"></a-light>
 
-    spawnTree(scene, -6, -5); spawnTree(scene, 6, -6); spawnTree(scene, -9, -12); spawnTree(scene, 8, -13);
-    spawnTree(scene, -12, 2); spawnTree(scene, 11, 3); spawnTree(scene, -5, 9); spawnTree(scene, 7, 10);
+  <!-- PLAYER RIG (6DoF + Monkey Movement) -->
+  
+    <a-camera position="0 1.6 0"></a-camera>
+    
+    <!-- Left Hand + Wrist Sandbox Menu -->
+    
+      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
+      
+      <!-- Wrist Menu UI -->
+      
+        <a-plane width="0.25" height="0.16" color="#111" opacity="0.85"></a-plane>
+        
+        <!-- Spawn Button -->
+        <a-box class="ui-btn" position="0 0.035 0.01" width="0.2" height="0.05" depth="0.01" color="#2e7d32"
+               onclick="spawnNPC()">
+          <a-text value="SPAWN NPC" align="center" width="0.8" position="0 0 0.01"></a-text>
+        </a-box>
+        
+        <!-- Clear Button -->
+        <a-box class="ui-btn" position="0 -0.035 0.01" width="0.2" height="0.05" depth="0.01" color="#c62828"
+               onclick="clearNPCs()">
+          <a-text value="CLEAR ALL" align="center" width="0.8" position="0 0 0.01"></a-text>
+        </a-box>
+      
+    
 
-    // Stretching Monke Arms + Floor-Reaching Hand Meshes
-    function makeArm(wId, mId, hId) {
-      let wrap = document.createElement('a-entity'); wrap.setAttribute('id', wId);
-      let mesh = document.createElement('a-cylinder'); mesh.setAttribute('id', mId);
-      mesh.setAttribute('radius', '0.052'); mesh.setAttribute('color', '#79441E'); mesh.setAttribute('rotation', '90 0 0');
-      wrap.appendChild(mesh); scene.appendChild(wrap);
-      let handSphere = document.createElement('a-sphere'); handSphere.setAttribute('id', hId);
-      handSphere.setAttribute('radius', '0.085'); handSphere.setAttribute('color', '#8D5524');
-      scene.appendChild(handSphere);
-    }
-    makeArm('leftArmWrap', 'leftArmMesh', 'leftHandMesh');
-    makeArm('rightArmWrap', 'rightArmMesh', 'rightHandMesh');
+    <!-- Right Hand + Laser Pointer for Menu -->
+    
+      <a-sphere radius="0.08" color="#ffcc99"></a-sphere>
+    
+  
 
-    let rig = document.createElement('a-entity');
-    rig.setAttribute('id', 'rig'); rig.setAttribute('monke-movement', '');
-    let cam = document.createElement('a-camera'); cam.setAttribute('position', '0 1.6 0');
+  <!-- GORILLA TAG STYLE FOREST ARENA -->
+  <!-- Grass Floor -->
+  <a-plane rotation="-90 0 0" width="40" height="40" color="#3b7a2a"></a-plane>
 
-    let lH = document.createElement('a-entity'); lH.setAttribute('id', 'leftHand'); lH.setAttribute('oculus-touch-controls', 'hand: left');
-    let menu = document.createElement('a-entity'); menu.setAttribute('id', 'wristMenu');
-    menu.setAttribute('position', '0.06 0.16 -0.04'); menu.setAttribute('rotation', '-30 35 0');
-    addBox(menu, '0 0 0', [0.27, 0.36, 0.01], '#1E1E1E');
-    addMenuBtn(menu, 0.14, 'SPAWN NPC', '#2E7D32', 'spawn-npc');
-    addMenuBtn(menu, 0.085, 'PISTOL', '#1565C0', 'gun-pistol');
-    addMenuBtn(menu, 0.03, 'SHOTGUN', '#EF6C00', 'gun-shotgun');
-    addMenuBtn(menu, -0.025, 'HIDE GUN', '#555555', 'gun-none');
-    addMenuBtn(menu, -0.08, 'CLEAR NPCS', '#C62828', 'clear-npc');
-    addMenuBtn(menu, -0.135, 'CLOSE (X/Y)', '#333333', 'close-menu');
-    lH.appendChild(menu);
+  <!-- Canyon Walls -->
+  <a-box position="0 5 -20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
+  <a-box position="0 5 20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
+  <a-box position="-20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
+  <a-box position="20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
 
-    let rH = document.createElement('a-entity'); rH.setAttribute('id', 'rightHand'); rH.setAttribute('oculus-touch-controls', 'hand: right');
-    rH.setAttribute('vr-gun', ''); rH.setAttribute('raycaster', 'objects: .collidable; showLine: true; lineColor: red');
+  <!-- Climbable Tree 1 & Branches -->
+  <a-box position="-5 4 -5" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-box position="-3.5 3 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-box position="-6.5 5.5 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-sphere position="-5 8.5 -5" radius="3.5" color="#225518"></a-sphere>
 
-    let pistol = document.createElement('a-entity'); pistol.setAttribute('id', 'pistolModel'); pistol.setAttribute('visible', 'true'); pistol.setAttribute('position', '0 -0.02 -0.1');
-    addBox(pistol, '0 0 0', [0.05, 0.07, 0.25], '#222');
-    addBox(pistol, '0 -0.07 0.07', [0.045, 0.12, 0.06], '#111');
+  <!-- Climbable Tree 2 & Branches -->
+  <a-box position="6 4 -8" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-box position="4.5 2.5 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-box position="7.5 4.8 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
+  <a-sphere position="6 8.5 -8" radius="3.5" color="#225518"></a-sphere>
 
-    let shotgun = document.createElement('a-entity'); shotgun.setAttribute('id', 'shotgunModel'); shotgun.setAttribute('visible', 'false'); shotgun.setAttribute('position', '0 -0.02 -0.2');
-    addBox(shotgun, '0 0.02 0', [0.06, 0.07, 0.55], '#333');
-    addBox(shotgun, '0 -0.03 0.12', [0.055, 0.11, 0.18], '#5D4037');
+  <!-- Center Treehouse Platform -->
+  <a-box position="0 3.5 -10" width="5" height="0.4" depth="5" color="#6e472b" class="climbable"></a-box>
+  <a-box position="0 1.75 -10" width="1.2" height="3.5" depth="1.2" color="#4a2e1b" class="climbable"></a-box>
 
-    rH.append(pistol, shotgun);
-    rig.append(cam, lH, rH);
-    scene.appendChild(rig);
-    document.body.appendChild(scene);
+</a-scene>
 
-    spawnNPC(-1.5, -4.5);
-    spawnNPC(1.8, -5.5);
-  });
-</script>
 </body>
 </html>
