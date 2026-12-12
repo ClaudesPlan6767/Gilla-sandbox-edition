@@ -1,386 +1,351 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>Monkey Sandbox VR</title>
-  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
-</head>
-<body style="margin:0; overflow:hidden;">
-
-<script>
-  AFRAME.registerComponent('monkey-locomotion', {
-    init: function () {
-      this.leftHand = document.querySelector('#leftHand');
-      this.rightHand = document.querySelector('#rightHand');
-      this.prevLeft = new THREE.Vector3();
-      this.prevRight = new THREE.Vector3();
-      this.velocity = new THREE.Vector3(0, 0, 0);
-      this.climbables = [];
-    },
-    tick: function (time, delta) {
-      let dt = Math.min(delta / 1000, 0.05);
-      if (this.climbables.length === 0) {
-        this.climbables = Array.from(document.querySelectorAll('.climbable'));
-      }
-
-      let leftPos = new THREE.Vector3();
-      let rightPos = new THREE.Vector3();
-      this.leftHand.object3D.getWorldPosition(leftPos);
-      this.rightHand.object3D.getWorldPosition(rightPos);
-
-      let leftVel = leftPos.clone().sub(this.prevLeft).divideScalar(dt);
-      let rightVel = rightPos.clone().sub(this.prevRight).divideScalar(dt);
-
-      let leftTouching = this.checkCollision(leftPos);
-      let rightTouching = this.checkCollision(rightPos);
-
-      if (leftTouching || rightTouching) {
-        this.velocity.set(0, 0, 0);
-        if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(1.8));
-        if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(1.8));
-      } else {
-        this.velocity.y += -9.8 * dt;
-      }
-
-      let rigPos = this.el.object3D.position;
-      rigPos.addScaledVector(this.velocity, dt);
-                if (0 > rigPos.y) {
-        rigPos.y = 0;
-        this.velocity.y = 0;
-      }
-
-      rigPos.x = THREE.MathUtils.clamp(rigPos.x, -18, 18);
-      rigPos.z = THREE.MathUtils.clamp(rigPos.z, -18, 18);
-
-      this.prevLeft.copy(leftPos);
-      this.prevRight.copy(rightPos);
-    },
-    checkCollision: function (handPos) {
-      if (0.2 >= handPos.y) return true;
-      for (let el of this.climbables) {
-        let box = new THREE.Box3().setFromObject(el.object3D);
-        box.expandByScalar(0.16);
-        if (box.containsPoint(handPos)) return true;
-      }
-      return false;
-    }
-  });
-
-  AFRAME.components['monkey-locomotion'].Component.prototype.tick = function (time, delta) {
-    if (!this.leftHand || !this.rightHand) {
-      this.leftHand = document.querySelector('#leftHand');
-      this.rightHand = document.querySelector('#rightHand');
-      this.leftCtrl = document.querySelector('#leftCtrl');
-      this.rightCtrl = document.querySelector('#rightCtrl');
-      return;
-    }
-    let dt = Math.min(delta / 1000, 0.05);
-    if (0.001 > dt) return;
-
-    if (this.climbables.length === 0) {
-      this.climbables = Array.from(document.querySelectorAll('.climbable'));
-    }
-
-    let leftWorld = new THREE.Vector3();
-    let rightWorld = new THREE.Vector3();
-    this.leftHand.object3D.getWorldPosition(leftWorld);
-    this.rightHand.object3D.getWorldPosition(rightWorld);
-
-    let leftLocal = this.leftCtrl.object3D.position.clone();
-    let rightLocal = this.rightCtrl.object3D.position.clone();
-
-    if (!this.initializedPos) {
-      if (0.01 > leftLocal.lengthSq() && 0.01 > rightLocal.lengthSq()) return;
-      this.prevLeft.copy(leftLocal);
-      this.prevRight.copy(rightLocal);
-      this.initializedPos = true;
-      return;
-    }
-
-    let leftVel = leftLocal.clone().sub(this.prevLeft).divideScalar(dt);
-    let rightVel = rightLocal.clone().sub(this.prevRight).divideScalar(dt);
-
-    let leftTouching = this.checkCollision(leftWorld);
-    let rightTouching = this.checkCollision(rightWorld);
-    let rigPos = this.el.object3D.position;
-
-    if (leftTouching || rightTouching) {
-      this.velocity.multiplyScalar(0.5);
-      if (leftTouching && leftVel.length() > 0.35) {
-        this.velocity.sub(leftVel.multiplyScalar(1.55));
-      }
-      if (rightTouching && rightVel.length() > 0.35) {
-        this.velocity.sub(rightVel.multiplyScalar(1.55));
-      }
-      this.velocity.clampLength(0, 11);
-    } else {
-      this.velocity.y += -11.5 * dt;
-    }
-
-    rigPos.addScaledVector(this.velocity, dt);
-
-    if (0 >= rigPos.y) {
-      rigPos.y = 0;
-      if (0 > this.velocity.y) this.velocity.y = 0;
-      if (!leftTouching && !rightTouching) {
-        this.velocity.x *= 0.72;
-        this.velocity.z *= 0.72;
-      }
-    }
-
-    for (let el of this.climbables) {
-      let box = new THREE.Box3().setFromObject(el.object3D);
-      let playerCenter = new THREE.Vector3(rigPos.x, rigPos.y + 0.8, rigPos.z);
-      if (box.containsPoint(playerCenter)) {
-        let center = new THREE.Vector3();
-        box.getCenter(center);
-        let pushOut = playerCenter.sub(center);
-        pushOut.y = 0;
-        if (pushOut.lengthSq() > 0.0001) {
-          pushOut.normalize().multiplyScalar(0.08);
-          rigPos.add(pushOut);
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebXR Gorilla Swing & Ziplines</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #87CEEB; font-family: sans-serif; }
+        #overlay {
+            position: absolute; top: 20px; left: 20px; color: white;
+            background: rgba(0, 0, 0, 0.6); padding: 15px; border-radius: 8px;
+            pointer-events: none; max-width: 350px;
         }
-      }
-    }
+        h1 { margin: 0 0 10px 0; font-size: 1.2rem; }
+        p { margin: 5px 0; font-size: 0.9rem; }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://jsdelivr.net",
+                "three/addons/": "https://jsdelivr.net"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="overlay">
+        <h1>Gorilla Tag 6DoF WebXR</h1>
+        <p><b>VR Controls:</b> Push off ground, walls, or branches. Hold <b>Trigger or Grip</b> near yellow ziplines!</p>
+        <p><b>Desktop Preview:</b> Click screen, WASD to move, Space to jump.</p>
+    </div>
 
-    rigPos.x = THREE.MathUtils.clamp(rigPos.x, -18, 18);
-    rigPos.z = THREE.MathUtils.clamp(rigPos.z, -18, 18);
+    <script type="module">
+        import * as THREE from 'three';
+        import { VRButton } from 'three/addons/webxr/VRButton.js';
 
-    this.prevLeft.copy(leftLocal);
-    this.prevRight.copy(rightLocal);
-  };
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.FogExp2(0x87CEEB, 0.008);
 
-  AFRAME.registerComponent('punch-detector', {
-    init: function () {
-      this.prevPos = new THREE.Vector3();
-    },
-    tick: function (time, delta) {
-      let dt = Math.min(delta / 1000, 0.05);
-      let currPos = new THREE.Vector3();
-      this.el.object3D.getWorldPosition(currPos);
-      let speed = currPos.distanceTo(this.prevPos) / dt;
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.xr.enabled = true;
+        document.body.appendChild(renderer.domElement);
+        document.body.appendChild(VRButton.createButton(renderer));
 
-      if (speed > 2.2) {
-        document.querySelectorAll('.npc').forEach(npc => {
-          let npcPos = new THREE.Vector3();
-          npc.object3D.getWorldPosition(npcPos);
-          npcPos.y += 1.0;
-          if (0.9 > currPos.distanceTo(npcPos)) {
-            damageNPC(npc, currPos);
-          }
+        const playerRig = new THREE.Group();
+        playerRig.position.set(0, 2, 0);
+        scene.add(playerRig);
+        playerRig.add(camera);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.8);
+        hemiLight.position.set(0, 100, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(50, 100, 50);
+        dirLight.castShadow = true;
+        dirLight.shadow.camera.top = 80;
+        dirLight.shadow.camera.bottom = -80;
+        dirLight.shadow.camera.left = -80;
+        dirLight.shadow.camera.right = 80;
+        scene.add(dirLight);
+        const colliders = [];
+        const ziplines = [];
+
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x3b7a57, roughness: 0.9 });
+        const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x228b22, roughness: 0.8 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 });
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.9 });
+        const zipMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0x443300, roughness: 0.3 });
+
+        function addBoxCollider(mesh) {
+            mesh.updateMatrixWorld();
+            colliders.push({ mesh, box: new THREE.Box3().setFromObject(mesh) });
+        }
+
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(200, 2, 200), groundMat);
+        floor.position.set(0, -1, 0);
+        floor.receiveShadow = true;
+        scene.add(floor);
+        addBoxCollider(floor);
+
+        const wallPositions = [
+            [0, 15, -100, 200, 30, 4], [0, 15, 100, 200, 30, 4],
+            [-100, 15, 0, 4, 30, 200], [100, 15, 0, 4, 30, 200]
+        ];
+        wallPositions.forEach(p => {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(p[3], p[4], p[5]), rockMat);
+            wall.position.set(p[0], p[1], p[2]);
+            scene.add(wall);
+            addBoxCollider(wall);
         });
-      }
-      this.prevPos.copy(currPos);
-    }
-  });
 
-  function spawnNPC() {
-    const scene = document.querySelector('a-scene');
-    const rig = document.querySelector('#rig').object3D.position;
-    const npc = document.createElement('a-entity');
-    npc.setAttribute('class', 'npc');
-    npc.setAttribute('position', (rig.x + (Math.random() * 4 - 2)) + ' 0 ' + (rig.z - 3));
+        function createTree(x, z, height, hasPlatform = false) {
+            const group = new THREE.Group();
+            group.position.set(x, 0, z);
 
-    const parts = [
-      { tag: 'a-box', pos: '0 0.85 0', w: 0.6, h: 0.85, d: 0.4, c: '#222' },
-      { tag: 'a-sphere', pos: '0 1.55 0', r: 0.28, c: '#d2a679' },
-      { tag: 'a-box', pos: '-0.45 0.9 0', w: 0.2, h: 0.85, d: 0.2, c: '#222' },
-      { tag: 'a-box', pos: '0.45 0.9 0', w: 0.2, h: 0.85, d: 0.2, c: '#222' }
-    ];
+            const trunk = new THREE.Mesh(new THREE.BoxGeometry(2.2, height, 2.2), barkMat);
+            trunk.position.y = height / 2;
+            group.add(trunk);
 
-    parts.forEach(p => {
-      let el = document.createElement(p.tag);
-      el.setAttribute('position', p.pos);
-      el.setAttribute('color', p.c);
-      if (p.w) { el.setAttribute('width', p.w); el.setAttribute('height', p.h); el.setAttribute('depth', p.d); }
-      if (p.r) { el.setAttribute('radius', p.r); }
-      npc.appendChild(el);
-    });
+            for (let y = 3; y < height - 2; y += 2.5) {
+                const angle = y * 1.5;
+                const branch = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.6, 0.8), barkMat);
+                branch.position.set(Math.cos(angle) * 1.8, y, Math.sin(angle) * 1.8);
+                branch.rotation.y = -angle;
+                group.add(branch);
+            }
 
-    npc.dataset.hp = 100;
-    scene.appendChild(npc);
-  }
+            const canopy = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 9), leafMat);
+            canopy.position.y = height + 1.5;
+            group.add(canopy);
 
-  function clearNPCs() {
-    document.querySelectorAll('.npc').forEach(n => n.remove());
-    document.querySelectorAll('.splatter').forEach(s => s.remove());
-  }
+            let platformPos = new THREE.Vector3(x, height - 1, z);
+            if (hasPlatform) {
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(7, 0.5, 7), woodMat);
+                deck.position.y = height - 1;
+                group.add(deck);
+            }
 
-  function damageNPC(npc, hitPos) {
-    if (npc.dataset.cooldown === "true") return;
-    npc.dataset.cooldown = "true";
-    setTimeout(() => { if (npc) npc.dataset.cooldown = "false"; }, 250);
+            scene.add(group);
+            group.updateMatrixWorld(true);
+            group.children.forEach(child => addBoxCollider(child));
+            return platformPos;
+        }
 
-    let hp = parseInt(npc.dataset.hp) - 35;
-    npc.dataset.hp = hp;
+        function createZipline(startVec, endVec) {
+            const distance = startVec.distanceTo(endVec);
+            const midPoint = new THREE.Vector3().addVectors(startVec, endVec).multiplyScalar(0.5);
+            const geo = new THREE.CylinderGeometry(0.08, 0.08, distance, 8);
+            geo.rotateX(Math.PI / 2);
+            const cable = new THREE.Mesh(geo, zipMat);
+            cable.position.copy(midPoint);
+            cable.lookAt(endVec);
+            scene.add(cable);
 
-    const scene = document.querySelector('a-scene');
-    for (let i = 0; 10 > i; i++) {
-      let drop = document.createElement('a-sphere');
-      drop.setAttribute('class', 'splatter');
-      drop.setAttribute('radius', Math.random() * 0.08 + 0.03);
-      drop.setAttribute('color', '#8a0303');
-      drop.setAttribute('position', (hitPos.x + (Math.random()-0.5)*0.5) + ' ' + (hitPos.y + (Math.random()-0.5)*0.5) + ' ' + (hitPos.z + (Math.random()-0.5)*0.5));
-      scene.appendChild(drop);
-    }
+            [startVec, endVec].forEach(pt => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.5, 0.4), woodMat);
+                post.position.set(pt.x, pt.y - 1.25, pt.z);
+                scene.add(post);
+                addBoxCollider(post);
+            });
 
-    if (0 >= hp) {
-      npc.setAttribute('rotation', '90 0 0');
-      npc.object3D.position.y = 0.2;
-      setTimeout(() => { if (npc) npc.remove(); }, 3000);
-    }
-  }
-  function buildPlayer() {
-    const scene = document.querySelector('a-scene');
-    if (!scene || document.querySelector('#rig')) return;
+            ziplines.push({
+                start: startVec.clone(), end: endVec.clone(),
+                dir: new THREE.Vector3().subVectors(endVec, startVec).normalize(),
+                length: distance
+            });
+        }
 
-    const rig = document.createElement('a-entity');
-    rig.setAttribute('id', 'rig');
-    rig.setAttribute('monkey-locomotion', '');
-    rig.setAttribute('position', '0 0 5');
+        const p1 = createTree(0, -15, 12, true);
+        const p2 = createTree(22, -25, 18, true);
+        const p3 = createTree(-20, -30, 15, true);
+        const p4 = createTree(15, 15, 22, true);
+        const p5 = createTree(-25, 10, 14, true);
 
-    const cam = document.createElement('a-camera');
-    cam.setAttribute('position', '0 1.6 0');
-    rig.appendChild(cam);
+        [[-10, -8, 10], [10, -5, 11], [0, -35, 16], [30, 0, 15],
+         [-35, -10, 17], [5, 28, 14], [-15, 25, 19], [28, -40, 20]]
+        .forEach(t => createTree(t[0], t[1], t[2], false));
 
-    const leftCtrl = document.createElement('a-entity');
-    leftCtrl.setAttribute('id', 'leftCtrl');
-    leftCtrl.setAttribute('oculus-touch-controls', 'hand: left');
+        const offset = new THREE.Vector3(0, 2.2, 0);
+        createZipline(p1.clone().add(offset), p2.clone().add(offset));
+        createZipline(p2.clone().add(offset), p4.clone().add(offset));
+        createZipline(p4.clone().add(offset), p5.clone().add(offset));
+        createZipline(p5.clone().add(offset), p3.clone().add(offset));
+        createZipline(p3.clone().add(offset), p1.clone().add(offset));
+        const hands = [];
+        const handGeo = new THREE.SphereGeometry(0.12, 16, 16);
 
-    const leftHand = document.createElement('a-entity');
-    leftHand.setAttribute('id', 'leftHand');
-    leftHand.setAttribute('position', '0 -0.58 -0.35');
-    leftHand.setAttribute('punch-detector', '');
+        for (let i = 0; i < 2; i++) {
+            const controller = renderer.xr.getController(i);
+            const handMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+            const mesh = new THREE.Mesh(handGeo, handMat);
+            controller.add(mesh);
+            playerRig.add(controller);
 
-    const leftSphere = document.createElement('a-sphere');
-    leftSphere.setAttribute('radius', '0.11');
-    leftSphere.setAttribute('color', '#5c3a21');
-    leftHand.appendChild(leftSphere);
+            const handState = {
+                controller, mesh, mat: handMat,
+                prevWorldPos: new THREE.Vector3(),
+                isGrabbing: false, activeZipline: null, zipProgress: 0
+            };
 
-    const leftForearm = document.createElement('a-cylinder');
-    leftForearm.setAttribute('radius', '0.065');
-    leftForearm.setAttribute('height', '0.95');
-    leftForearm.setAttribute('position', '0 0.35 0.22');
-    leftForearm.setAttribute('rotation', '32 0 0');
-    leftForearm.setAttribute('color', '#4a2e1b');
-    leftHand.appendChild(leftForearm);
+            controller.addEventListener('selectstart', () => { handState.isGrabbing = true; });
+            controller.addEventListener('selectend', () => { releaseZipline(handState); });
+            controller.addEventListener('squeezestart', () => { handState.isGrabbing = true; });
+            controller.addEventListener('squeezeend', () => { releaseZipline(handState); });
 
-    leftCtrl.appendChild(leftHand);
+            hands.push(handState);
+        }
 
-    const menu = document.createElement('a-plane');
-    menu.setAttribute('position', '0 0.14 -0.05');
-    menu.setAttribute('rotation', '-45 0 0');
-    menu.setAttribute('width', '0.28');
-    menu.setAttribute('height', '0.18');
-    menu.setAttribute('color', '#111');
+        function releaseZipline(hand) {
+            hand.isGrabbing = false;
+            if (hand.activeZipline) {
+                playerVelocity.copy(hand.activeZipline.dir).multiplyScalar(14);
+                playerVelocity.y += 3;
+                hand.activeZipline = null;
+            }
+        }
 
-    const spawnBtn = document.createElement('a-box');
-    spawnBtn.setAttribute('class', 'ui-btn');
-    spawnBtn.setAttribute('position', '0 0.04 0.015');
-    spawnBtn.setAttribute('width', '0.24');
-    spawnBtn.setAttribute('height', '0.06');
-    spawnBtn.setAttribute('depth', '0.02');
-    spawnBtn.setAttribute('color', '#2e7d32');
-    spawnBtn.addEventListener('click', spawnNPC);
+        const playerVelocity = new THREE.Vector3(0, 0, 0);
+        const GRAVITY = -18.0, HAND_RADIUS = 0.14, BODY_RADIUS = 0.35;
+        const PUSH_MULTIPLIER = 1.15, MAX_SPEED = 22.0;
 
-    const spawnTxt = document.createElement('a-text');
-    spawnTxt.setAttribute('value', 'SPAWN NPC');
-    spawnTxt.setAttribute('align', 'center');
-    spawnTxt.setAttribute('width', '0.9');
-    spawnTxt.setAttribute('position', '0 0 0.015');
-    spawnBtn.appendChild(spawnTxt);
-    menu.appendChild(spawnBtn);
+        function closestPointOnSegment(p, a, b) {
+            const ab = new THREE.Vector3().subVectors(b, a);
+            const t = Math.max(0, Math.min(1, new THREE.Vector3().subVectors(p, a).dot(ab) / ab.lengthSq()));
+            return a.clone().add(ab.multiplyScalar(t));
+        }
 
-    const clearBtn = document.createElement('a-box');
-    clearBtn.setAttribute('class', 'ui-btn');
-    clearBtn.setAttribute('position', '0 -0.04 0.015');
-    clearBtn.setAttribute('width', '0.24');
-    clearBtn.setAttribute('height', '0.06');
-    clearBtn.setAttribute('depth', '0.02');
-    clearBtn.setAttribute('color', '#c62828');
-    clearBtn.addEventListener('click', clearNPCs);
+        const keys = {};
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+        let yaw = 0, pitch = 0;
+        window.addEventListener('mousemove', e => {
+            if (document.pointerLockElement === renderer.domElement) {
+                yaw -= e.movementX * 0.002;
+                pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch - e.movementY * 0.002));
+                camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            }
+        });
+        renderer.domElement.addEventListener('click', () => {
+            if (!renderer.xr.isPresenting) renderer.domElement.requestPointerLock();
+        });
+        const clock = new THREE.Clock();
+        const tempVec = new THREE.Vector3();
+        const closestPt = new THREE.Vector3();
 
-    const clearTxt = document.createElement('a-text');
-    clearTxt.setAttribute('value', 'CLEAR ALL');
-    clearTxt.setAttribute('align', 'center');
-    clearTxt.setAttribute('width', '0.9');
-    clearTxt.setAttribute('position', '0 0 0.015');
-    clearBtn.appendChild(clearTxt);
-    menu.appendChild(clearBtn);
+        function updatePhysics(dt) {
+            if (dt > 0.05) dt = 0.05;
 
-    leftCtrl.appendChild(menu);
-    rig.appendChild(leftCtrl);
+            if (!renderer.xr.isPresenting) {
+                const speed = 10 * dt;
+                const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+                const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+                if (keys['KeyW']) playerRig.position.addScaledVector(forward, speed);
+                if (keys['KeyS']) playerRig.position.addScaledVector(forward, -speed);
+                if (keys['KeyA']) playerRig.position.addScaledVector(right, -speed);
+                if (keys['KeyD']) playerRig.position.addScaledVector(right, speed);
+                if (keys['Space']) playerVelocity.y = 8;
+            }
 
-    const rightCtrl = document.createElement('a-entity');
-    rightCtrl.setAttribute('id', 'rightCtrl');
-    rightCtrl.setAttribute('oculus-touch-controls', 'hand: right');
-    rightCtrl.setAttribute('raycaster', 'objects: .ui-btn; far: 3; showLine: true');
-    rightCtrl.setAttribute('line', 'color: #00ff00; opacity: 0.9');
+            let ridingZipline = false;
 
-    rightCtrl.addEventListener('triggerdown', () => {
-      const ray = rightCtrl.components.raycaster;
-      if (ray && ray.intersectedEls && ray.intersectedEls.length > 0) {
-        ray.intersectedEls[0].click();
-      }
-    });
+            hands.forEach(hand => {
+                const currentWorldPos = new THREE.Vector3();
+                hand.controller.getWorldPosition(currentWorldPos);
+                if (hand.prevWorldPos.lengthSq() === 0) hand.prevWorldPos.copy(currentWorldPos);
 
-    const rightHand = document.createElement('a-entity');
-    rightHand.setAttribute('id', 'rightHand');
-    rightHand.setAttribute('position', '0 -0.58 -0.35');
-    rightHand.setAttribute('punch-detector', '');
+                if (hand.isGrabbing && !hand.activeZipline) {
+                    for (const zip of ziplines) {
+                        const pt = closestPointOnSegment(currentWorldPos, zip.start, zip.end);
+                        if (currentWorldPos.distanceTo(pt) < 0.75) {
+                            hand.activeZipline = zip;
+                            hand.zipProgress = pt.distanceTo(zip.start);
+                            break;
+                        }
+                    }
+                }
 
-    const rightSphere = document.createElement('a-sphere');
-    rightSphere.setAttribute('radius', '0.11');
-    rightSphere.setAttribute('color', '#5c3a21');
-    rightHand.appendChild(rightSphere);
+                if (hand.activeZipline) {
+                    ridingZipline = true;
+                    const zip = hand.activeZipline;
+                    hand.zipProgress += 14.0 * dt;
 
-    const rightForearm = document.createElement('a-cylinder');
-    rightForearm.setAttribute('radius', '0.065');
-    rightForearm.setAttribute('height', '0.95');
-    rightForearm.setAttribute('position', '0 0.35 0.22');
-    rightForearm.setAttribute('rotation', '32 0 0');
-    rightForearm.setAttribute('color', '#4a2e1b');
-    rightHand.appendChild(rightForearm);
+                    if (hand.zipProgress >= zip.length) {
+                        releaseZipline(hand);
+                    } else {
+                        const targetZipPos = zip.start.clone().addScaledVector(zip.dir, hand.zipProgress);
+                        const handOffset = new THREE.Vector3().subVectors(currentWorldPos, playerRig.position);
+                        playerRig.position.subVectors(targetZipPos, handOffset);
+                        playerVelocity.set(0, 0, 0);
+                        hand.mat.color.setHex(0xffd700);
+                    }
+                } else {
+                    let touchingSurface = false;
+                    for (const col of colliders) {
+                        col.box.clampPoint(currentWorldPos, closestPt);
+                        const dist = currentWorldPos.distanceTo(closestPt);
 
-    rightCtrl.appendChild(rightHand);
-    rig.appendChild(rightCtrl);
-    scene.appendChild(rig);
-  }
+                        if (dist < HAND_RADIUS) {
+                            touchingSurface = true;
+                            const normal = tempVec.subVectors(currentWorldPos, closestPt);
+                            if (normal.lengthSq() === 0) normal.set(0, 1, 0);
+                            normal.normalize();
+                            playerRig.position.addScaledVector(normal, HAND_RADIUS - dist);
 
-  window.addEventListener('load', () => {
-    const scene = document.querySelector('a-scene');
-    if (scene.hasLoaded) {
-      buildPlayer();
-    } else {
-      scene.addEventListener('loaded', buildPlayer);
-    }
-  });
-</script>
+                            const handDelta = new THREE.Vector3().subVectors(currentWorldPos, hand.prevWorldPos);
+                            const pushVel = handDelta.divideScalar(dt).multiplyScalar(-PUSH_MULTIPLIER);
 
-<a-scene background="color: #87CEEB">
-  <a-light type="ambient" color="#bbb"></a-light>
-  <a-light type="directional" position="-1 4 2" intensity="0.8"></a-light>
+                            if (pushVel.length() > 1.0) {
+                                playerVelocity.lerp(pushVel, 0.65);
+                            } else {
+                                playerVelocity.multiplyScalar(0.8);
+                            }
+                        }
+                    }
+                    hand.mat.color.setHex(touchingSurface ? 0x00ff00 : 0x333333);
+                }
+                hand.controller.getWorldPosition(hand.prevWorldPos);
+            });
 
-  <a-plane rotation="-90 0 0" width="40" height="40" color="#3b7a2a"></a-plane>
+            if (!ridingZipline) {
+                playerVelocity.y += GRAVITY * dt;
+                playerVelocity.x *= 0.992;
+                playerVelocity.z *= 0.992;
+                if (playerVelocity.length() > MAX_SPEED) playerVelocity.normalize().multiplyScalar(MAX_SPEED);
+                playerRig.position.addScaledVector(playerVelocity, dt);
+            }
 
-  <a-box position="0 5 -20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
-  <a-box position="0 5 20" width="40" height="10" depth="1" color="#5c4033" class="climbable"></a-box>
-  <a-box position="-20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
-  <a-box position="20 5 0" width="1" height="10" depth="40" color="#5c4033" class="climbable"></a-box>
+            const headPos = new THREE.Vector3();
+            camera.getWorldPosition(headPos);
 
-  <a-box position="-5 4 -5" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-box position="-3.5 3 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-box position="-6.5 5.5 -5" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-sphere position="-5 8.5 -5" radius="3.5" color="#225518"></a-sphere>
+            for (const col of colliders) {
+                col.box.clampPoint(headPos, closestPt);
+                const dist = headPos.distanceTo(closestPt);
+                if (dist < BODY_RADIUS) {
+                    const normal = tempVec.subVectors(headPos, closestPt);
+                    if (normal.lengthSq() === 0) normal.set(0, 1, 0);
+                    normal.normalize();
+                    playerRig.position.addScaledVector(normal, BODY_RADIUS - dist);
+                    headPos.addScaledVector(normal, BODY_RADIUS - dist);
 
-  <a-box position="6 4 -8" width="1.5" height="8" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-box position="4.5 2.5 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-box position="7.5 4.8 -8" width="3" height="0.4" depth="1.5" color="#4a2e1b" class="climbable"></a-box>
-  <a-sphere position="6 8.5 -8" radius="3.5" color="#225518"></a-sphere>
+                    const velIntoSurface = playerVelocity.dot(normal);
+                    if (velIntoSurface < 0) {
+                        playerVelocity.addScaledVector(normal, -velIntoSurface);
+                        if (normal.y > 0.7) {
+                            playerVelocity.x *= 0.85;
+                            playerVelocity.z *= 0.85;
+                        }
+                    }
+                }
+            }
+        }
 
-  <a-box position="0 3.5 -10" width="5" height="0.4" depth="5" color="#6e472b" class="climbable"></a-box>
-  <a-box position="0 1.75 -10" width="1.2" height="3.5" depth="1.2" color="#4a2e1b" class="climbable"></a-box>
-</a-scene>
+        renderer.setAnimationLoop(() => {
+            updatePhysics(clock.getDelta());
+            renderer.render(scene, camera);
+        });
 
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
 </body>
 </html>
