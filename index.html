@@ -44,7 +44,7 @@
 
       let rigPos = this.el.object3D.position;
       rigPos.addScaledVector(this.velocity, dt);
-                  if (0 > rigPos.y) {
+                        if (0 > rigPos.y) {
         rigPos.y = 0;
         this.velocity.y = 0;
       }
@@ -56,7 +56,7 @@
       this.prevRight.copy(rightPos);
     },
     checkCollision: function (handPos) {
-      if (0.2 >= handPos.y) return true;
+      if (0.25 >= handPos.y) return true;
       for (let el of this.climbables) {
         let box = new THREE.Box3().setFromObject(el.object3D);
         box.expandByScalar(0.18);
@@ -66,19 +66,62 @@
     }
   });
 
-  AFRAME.registerComponent('gorilla-arms', {
-    schema: { reach: { type: 'number', default: 1.75 } },
-    tick: function () {
-      const parent = this.el.parentElement;
-      if (!parent) return;
-      const ctrlPos = parent.object3D.position;
-      this.el.object3D.position.set(
-        ctrlPos.x * (this.data.reach - 1),
-        (ctrlPos.y - 1.3) * (this.data.reach - 1) - 0.15,
-        ctrlPos.z * (this.data.reach - 1)
-      );
+  // Override tick to prevent frame-1 orbit launch and clamp max speed
+  AFRAME.components['monkey-locomotion'].Component.prototype.tick = function (time, delta) {
+    if (!this.leftHand || !this.rightHand) {
+      this.leftHand = document.querySelector('#leftHand');
+      this.rightHand = document.querySelector('#rightHand');
+      return;
     }
-  });
+    let dt = Math.min(delta / 1000, 0.05);
+    if (0.001 > dt) return;
+
+    if (this.climbables.length === 0) {
+      this.climbables = Array.from(document.querySelectorAll('.climbable'));
+    }
+
+    let leftPos = new THREE.Vector3();
+    let rightPos = new THREE.Vector3();
+    this.leftHand.object3D.getWorldPosition(leftPos);
+    this.rightHand.object3D.getWorldPosition(rightPos);
+
+    if (!this.initializedPos) {
+      if (0.01 > leftPos.lengthSq() && 0.01 > rightPos.lengthSq()) return;
+      this.prevLeft.copy(leftPos);
+      this.prevRight.copy(rightPos);
+      this.initializedPos = true;
+      return;
+    }
+
+    let leftVel = leftPos.clone().sub(this.prevLeft).divideScalar(dt);
+    let rightVel = rightPos.clone().sub(this.prevRight).divideScalar(dt);
+
+    let leftTouching = this.checkCollision(leftPos);
+    let rightTouching = this.checkCollision(rightPos);
+
+    if (leftTouching || rightTouching) {
+      this.velocity.set(0, 0, 0);
+      if (leftTouching) this.velocity.sub(leftVel.multiplyScalar(1.6));
+      if (rightTouching) this.velocity.sub(rightVel.multiplyScalar(1.6));
+      this.velocity.clampLength(0, 12);
+    } else {
+      this.velocity.y += -9.8 * dt;
+    }
+
+    let rigPos = this.el.object3D.position;
+    rigPos.addScaledVector(this.velocity, dt);
+
+    if (0 > rigPos.y) {
+      rigPos.y = 0;
+      this.velocity.y = 0;
+    }
+
+    rigPos.x = THREE.MathUtils.clamp(rigPos.x, -18, 18);
+    rigPos.z = THREE.MathUtils.clamp(rigPos.z, -18, 18);
+
+    this.prevLeft.copy(leftPos);
+    this.prevRight.copy(rightPos);
+  };
 
   AFRAME.registerComponent('punch-detector', {
     init: function () {
@@ -103,7 +146,7 @@
       this.prevPos.copy(currPos);
     }
   });
-  
+
   function spawnNPC() {
     const scene = document.querySelector('a-scene');
     const rig = document.querySelector('#rig').object3D.position;
@@ -173,24 +216,25 @@
     cam.setAttribute('position', '0 1.6 0');
     rig.appendChild(cam);
 
+    // Left Controller + Aligned Gorilla Arm + Wrist Menu
     const leftCtrl = document.createElement('a-entity');
     leftCtrl.setAttribute('oculus-touch-controls', 'hand: left');
 
     const leftHand = document.createElement('a-entity');
     leftHand.setAttribute('id', 'leftHand');
-    leftHand.setAttribute('gorilla-arms', 'reach: 1.75');
+    leftHand.setAttribute('position', '0 -0.18 -0.22');
     leftHand.setAttribute('punch-detector', '');
 
     const leftSphere = document.createElement('a-sphere');
-    leftSphere.setAttribute('radius', '0.1');
+    leftSphere.setAttribute('radius', '0.09');
     leftSphere.setAttribute('color', '#5c3a21');
     leftHand.appendChild(leftSphere);
 
     const leftForearm = document.createElement('a-cylinder');
-    leftForearm.setAttribute('radius', '0.07');
-    leftForearm.setAttribute('height', '0.7');
-    leftForearm.setAttribute('position', '0 0.25 0.25');
-    leftForearm.setAttribute('rotation', '45 0 0');
+    leftForearm.setAttribute('radius', '0.06');
+    leftForearm.setAttribute('height', '0.65');
+    leftForearm.setAttribute('position', '0 0.22 0.25');
+    leftForearm.setAttribute('rotation', '50 0 0');
     leftForearm.setAttribute('color', '#4a2e1b');
     leftHand.appendChild(leftForearm);
 
@@ -240,27 +284,34 @@
     leftCtrl.appendChild(menu);
     rig.appendChild(leftCtrl);
 
+    // Right Controller + Aligned Gorilla Arm + Working Trigger Laser
     const rightCtrl = document.createElement('a-entity');
     rightCtrl.setAttribute('oculus-touch-controls', 'hand: right');
-    rightCtrl.setAttribute('cursor', 'rayOrigin: entity; fuse: false');
     rightCtrl.setAttribute('raycaster', 'objects: .ui-btn; far: 3; showLine: true');
-    rightCtrl.setAttribute('line', 'color: #00ff00; opacity: 0.8');
+    rightCtrl.setAttribute('line', 'color: #00ff00; opacity: 0.9');
+
+    rightCtrl.addEventListener('triggerdown', () => {
+      const ray = rightCtrl.components.raycaster;
+      if (ray && ray.intersectedEls && ray.intersectedEls.length > 0) {
+        ray.intersectedEls[0].click();
+      }
+    });
 
     const rightHand = document.createElement('a-entity');
     rightHand.setAttribute('id', 'rightHand');
-    rightHand.setAttribute('gorilla-arms', 'reach: 1.75');
+    rightHand.setAttribute('position', '0 -0.18 -0.22');
     rightHand.setAttribute('punch-detector', '');
 
     const rightSphere = document.createElement('a-sphere');
-    rightSphere.setAttribute('radius', '0.1');
+    rightSphere.setAttribute('radius', '0.09');
     rightSphere.setAttribute('color', '#5c3a21');
     rightHand.appendChild(rightSphere);
 
     const rightForearm = document.createElement('a-cylinder');
-    rightForearm.setAttribute('radius', '0.07');
-    rightForearm.setAttribute('height', '0.7');
-    rightForearm.setAttribute('position', '0 0.25 0.25');
-    rightForearm.setAttribute('rotation', '45 0 0');
+    rightForearm.setAttribute('radius', '0.06');
+    rightForearm.setAttribute('height', '0.65');
+    rightForearm.setAttribute('position', '0 0.22 0.25');
+    rightForearm.setAttribute('rotation', '50 0 0');
     rightForearm.setAttribute('color', '#4a2e1b');
     rightHand.appendChild(rightForearm);
 
