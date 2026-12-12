@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Gilla Sandbox Edition</title>
+  <script src="https://aframe.io"></script>
+  <script>
+    // 1. MONKE LOCOMOTION (Push off the ground with your controllers)
+    AFRAME.registerComponent('monke-movement', {
+      schema: { speed: { default: 1.4 } },
+      init: function () {
+        this.leftHand = document.querySelector('#leftHand');
+        this.rightHand = document.querySelector('#rightHand');
+        this.prevLeft = new THREE.Vector3();
+        this.prevRight = new THREE.Vector3();
+        this.velocity = new THREE.Vector3();
+      },
+      tick: function (time, delta) {
+        let dt = delta / 1000;
+        if (dt > 0.1 || dt <= 0) return;
+
+        let rigPos = this.el.object3D.position;
+        this.processHand(this.leftHand, this.prevLeft, dt);
+        this.processHand(this.rightHand, this.prevRight, dt);
+
+        // Apply velocity and gravity
+        rigPos.addScaledVector(this.velocity, dt);
+        if (rigPos.y > 0) {
+          this.velocity.y -= 9.8 * dt; // Gravity
+        } else {
+          rigPos.y = 0;
+          this.velocity.y = 0;
+          this.velocity.multiplyScalar(0.85); // Ground friction
+        }
+      },
+      processHand: function (hand, prevPos, dt) {
+        if (!hand) return;
+        let currentPos = new THREE.Vector3();
+        hand.object3D.getWorldPosition(currentPos);
+
+        if (prevPos.lengthSq() > 0) {
+          // Check if hand touches the floor (y <= 0.25)
+          if (currentPos.y <= 0.25) {
+            let handVel = currentPos.clone().sub(prevPos).divideScalar(dt);
+            this.velocity.x = -handVel.x * this.data.speed;
+            this.velocity.z = -handVel.z * this.data.speed;
+            if (handVel.y < -0.5) {
+              this.velocity.y = -handVel.y * this.data.speed;
+            }
+          }
+        }
+        prevPos.copy(currentPos);
+      }
+    });
+
+    // 2. GUN SHOOTING & BLOOD PARTICLES
+    AFRAME.registerComponent('vr-gun', {
+      init: function () {
+        this.el.addEventListener('triggerdown', () => this.shoot());
+      },
+      shoot: function () {
+        let gun = document.querySelector('#gunModel');
+        if (!gun.getAttribute('visible')) return;
+
+        let raycaster = this.el.components.raycaster;
+        if (!raycaster) return;
+        let hits = raycaster.intersectedEls;
+        
+        for (let target of hits) {
+          if (target.classList.contains('npc')) {
+            let hitPoint = raycaster.getIntersection(target).point;
+            spawnBlood(hitPoint);
+            
+            let hp = parseInt(target.getAttribute('data-hp')) - 35;
+            if (hp <= 0) {
+              target.parentNode.removeChild(target);
+            } else {
+              target.setAttribute('data-hp', hp);
+              target.setAttribute('color', '#ff4444');
+              setTimeout(() => { if(target) target.setAttribute('color', '#4CAF50'); }, 150);
+            }
+            break;
+          }
+        }
+      }
+    });
+
+    // 3. SPAWN BLOOD BURST
+    function spawnBlood(pos) {
+      let scene = document.querySelector('a-scene');
+      for (let i = 0; i < 8; i++) {
+        let drop = document.createElement('a-sphere');
+        drop.setAttribute('radius', '0.06');
+        drop.setAttribute('color', '#aa0000');
+        drop.setAttribute('position', pos);
+        
+        let dest = {
+          x: pos.x + (Math.random() - 0.5) * 1.5,
+          y: 0.05,
+          z: pos.z + (Math.random() - 0.5) * 1.5
+        };
+        drop.setAttribute('animation', `property: position; to: ${dest.x} ${dest.y} ${dest.z}; dur: 400; easing: easeOutQuad`);
+        scene.appendChild(drop);
+        setTimeout(() => { if (drop.parentNode) drop.parentNode.removeChild(drop); }, 2000);
+      }
+    }
+
+    // 4. SPAWNER CONTROLS (Press A/X to spawn NPC, B/Y to toggle Gun)
+    AFRAME.registerComponent('spawner-controls', {
+      init: function () {
+        this.el.addEventListener('abuttondown', () => this.spawnNPC());
+        this.el.addEventListener('xbuttondown', () => this.spawnNPC());
+        this.el.addEventListener('bbuttondown', () => this.toggleGun());
+        this.el.addEventListener('ybuttondown', () => this.toggleGun());
+      },
+      spawnNPC: function () {
+        let scene = document.querySelector('a-scene');
+        let rig = document.querySelector('#rig').object3D.position;
+        let npc = document.createElement('a-box');
+        npc.setAttribute('class', 'npc collidable');
+        npc.setAttribute('data-hp', '100');
+        npc.setAttribute('color', '#4CAF50');
+        npc.setAttribute('width', '0.7');
+        npc.setAttribute('height', '1.7');
+        npc.setAttribute('depth', '0.5');
+        npc.setAttribute('position', `${rig.x + (Math.random() * 4 - 2)} 0.85 ${rig.z - 4}`);
+        scene.appendChild(npc);
+      },
+      toggleGun: function () {
+        let gun = document.querySelector('#gunModel');
+        gun.setAttribute('visible', !gun.getAttribute('visible'));
+      }
+    });
+  </script>
+</head>
+<body>
+  <a-scene background="color: #87CEEB">
+    <!-- Environment -->
+    <a-plane rotation="-90 0 0" width="100" height="100" color="#556B2F"></a-plane>
+    <a-box position="0 1 -6" width="4" height="2" depth="1" color="#8B4513"></a-box>
+
+    <!-- Player Rig -->
+    
+      <a-camera position="0 1.6 0"></a-camera>
+
+      <!-- Left Hand -->
+      
+        <a-sphere radius="0.08" color="#D2B48C"></a-sphere>
+      
+
+      <!-- Right Hand + Gun -->
+      
+        <a-sphere radius="0.08" color="#D2B48C"></a-sphere>
+        
+          <a-box width="0.05" height="0.07" depth="0.25" color="#222"></a-box>
+          <a-box width="0.045" height="0.12" depth="0.06" position="0 -0.07 0.07" rotation="15 0 0" color="#111"></a-box>
+        
+      
+    
+
+    <!-- Starting NPCs -->
+    <a-box class="npc collidable" data-hp="100" position="0 0.85 -4" width="0.7" height="1.7" depth="0.5" color="#4CAF50"></a-box>
+    <a-box class="npc collidable" data-hp="100" position="2 0.85 -5" width="0.7" height="1.7" depth="0.5" color="#4CAF50"></a-box>
+  </a-scene>
+</body>
+</html>
