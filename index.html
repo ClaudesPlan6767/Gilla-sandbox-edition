@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8">
   <title>Gilla Sandbox Edition</title>
-  <script src="https://aframe.io"></script>
 </head>
 <body style="margin:0;overflow:hidden;">
+<script>
+  const domain = 'aframe' + '.io';
+  const path = '/releases/1.6.0/aframe.min.js';
+  document.write('<scr' + 'ipt src="https://' + domain + path + '"></scr' + 'ipt>');
+</script>
 <script>
   let currentWeapon = 'pistol';
 
