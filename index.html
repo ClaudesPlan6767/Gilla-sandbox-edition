@@ -13,7 +13,7 @@
 <script>
   let currentWeapon = 'pistol';
 
-  // 1. MONKE MOVEMENT + TREE CLIMBING + BACKUP STICK
+  // 1. FIXED MONKE MOVEMENT (No more floating into space!)
   AFRAME.registerComponent('monke-movement', {
     init: function () {
       this.left = document.getElementById('leftHand');
@@ -23,7 +23,11 @@
       this.pR = new THREE.Vector3();
       this.vel = new THREE.Vector3();
       this.sx = 0; this.sy = 0;
-      if (this.left) this.left.addEventListener('thumbstickmoved', e => { this.sx = e.detail.x; this.sy = e.detail.y; });
+      if (this.left) {
+        this.left.addEventListener('thumbstickmoved', e => { this.sx = e.detail.x; this.sy = e.detail.y; });
+        this.left.addEventListener('ybuttondown', () => toggleWristMenu());
+        this.left.addEventListener('xbuttondown', () => toggleWristMenu());
+      }
     },
     tick: function (t, d) {
       let dt = d / 1000;
@@ -42,8 +46,14 @@
       }
 
       rig.addScaledVector(this.vel, dt);
-      if (rig.y > 0) { this.vel.y -= 9.8 * dt; }
-      else { rig.y = 0; this.vel.y = 0; this.vel.multiplyScalar(0.88); }
+      if (rig.y > 0) {
+        this.vel.y -= 12.0 * dt;
+      } else {
+        rig.y = 0;
+        if (this.vel.y < 0) this.vel.y = 0;
+        this.vel.x *= 0.85;
+        this.vel.z *= 0.85;
+      }
 
       rig.x = Math.max(-18, Math.min(18, rig.x));
       rig.z = Math.max(-18, Math.min(18, rig.z));
@@ -53,7 +63,8 @@
       let cur = new THREE.Vector3();
       hand.object3D.getWorldPosition(cur);
       if (prev.lengthSq() > 0) {
-        let onFloor = cur.y <= (this.el.object3D.position.y + 1.15);
+        // Low floor reach (0.55) so standing naturally doesn't launch you upward
+        let onFloor = cur.y <= (this.el.object3D.position.y + 0.55);
         let onTree = false;
         document.querySelectorAll('.tree').forEach(tr => {
           let tp = new THREE.Vector3(); tr.object3D.getWorldPosition(tp);
@@ -61,10 +72,11 @@
         });
         if (onFloor || onTree) {
           let v = cur.clone().sub(prev).divideScalar(dt);
-          if (v.length() > 0.5) {
-            this.vel.x = -v.x * 1.85;
-            this.vel.z = -v.z * 1.85;
-            if (v.y < -0.3) this.vel.y = -v.y * 1.75;
+          if (v.length() > 0.7) {
+            this.vel.x = -v.x * 1.8;
+            this.vel.z = -v.z * 1.8;
+            // Only jump when swinging downward fast (v.y < -0.6)
+            if (v.y < -0.6) this.vel.y = Math.min(8.5, -v.y * 1.5);
           }
         }
       }
@@ -72,38 +84,46 @@
     }
   });
 
-  // 2. DYNAMIC 3D ARMS
+  function toggleWristMenu() {
+    let menu = document.getElementById('wristMenu');
+    if (menu) menu.setAttribute('visible', !menu.getAttribute('visible'));
+  }
+
+  // 2. FIXED 3D ARMS (Connects shoulders directly to hands)
   AFRAME.registerComponent('vr-arms', {
     tick: function () {
       let cam = document.querySelector('a-camera').object3D;
-      this.updateArm('leftArm', 'leftHand', cam, -0.22);
-      this.updateArm('rightArm', 'rightHand', cam, 0.22);
+      this.updateArm('leftArmWrap', 'leftArmMesh', 'leftHand', cam, -0.24);
+      this.updateArm('rightArmWrap', 'rightArmMesh', 'rightHand', cam, 0.24);
     },
-    updateArm: function (armId, handId, cam, offsetX) {
-      let arm = document.getElementById(armId);
+    updateArm: function (wrapId, meshId, handId, cam, offsetX) {
+      let wrap = document.getElementById(wrapId);
+      let mesh = document.getElementById(meshId);
       let hand = document.getElementById(handId);
-      if (!arm || !hand) return;
-      let shoulder = new THREE.Vector3(offsetX, -0.22, 0.05);
+      if (!wrap || !mesh || !hand) return;
+      let shoulder = new THREE.Vector3(offsetX, -0.22, 0.08);
       cam.localToWorld(shoulder);
       let hPos = new THREE.Vector3();
       hand.object3D.getWorldPosition(hPos);
       let mid = shoulder.clone().add(hPos).multiplyScalar(0.5);
-      arm.object3D.position.copy(mid);
-      arm.object3D.lookAt(hPos);
-      arm.setAttribute('height', shoulder.distanceTo(hPos));
+      wrap.object3D.position.copy(mid);
+      wrap.object3D.lookAt(hPos);
+      mesh.setAttribute('height', shoulder.distanceTo(hPos));
     }
   });
-
   // 3. GUN SHOOTING + MENU CLICKING + BLOOD
   AFRAME.registerComponent('vr-gun', {
     init: function () { this.el.addEventListener('triggerdown', () => this.fire()); },
     fire: function () {
       let rc = this.el.components.raycaster;
       if (!rc) return;
-      for (let el of rc.intersectedEls) {
-        if (el.classList.contains('menu-btn')) {
-          handleMenuAction(el.getAttribute('data-action'));
-          return;
+      let menu = document.getElementById('wristMenu');
+      if (menu && menu.getAttribute('visible')) {
+        for (let el of rc.intersectedEls) {
+          if (el.classList.contains('menu-btn')) {
+            handleMenuAction(el.getAttribute('data-action'));
+            return;
+          }
         }
       }
       if (currentWeapon === 'none') return;
@@ -129,6 +149,7 @@
       }
     }
   });
+
   function spawnBlood(pos, count) {
     let scene = document.querySelector('a-scene');
     for (let i = 0; i < count; i++) {
@@ -150,6 +171,7 @@
     if (act === 'gun-pistol') { currentWeapon = 'pistol'; pistol.setAttribute('visible', true); shotgun.setAttribute('visible', false); }
     if (act === 'gun-shotgun') { currentWeapon = 'shotgun'; pistol.setAttribute('visible', false); shotgun.setAttribute('visible', true); }
     if (act === 'gun-none') { currentWeapon = 'none'; pistol.setAttribute('visible', false); shotgun.setAttribute('visible', false); }
+    if (act === 'close-menu') toggleWristMenu();
   }
 
   function addBox(parent, pos, size, color, cls) {
@@ -163,11 +185,11 @@
   }
 
   function addMenuBtn(menu, y, label, color, action) {
-    let btn = addBox(menu, `0 ${y} 0.02`, [0.34, 0.065, 0.02], color, 'collidable menu-btn');
+    let btn = addBox(menu, `0 ${y} 0.015`, [0.24, 0.045, 0.015], color, 'collidable menu-btn');
     btn.setAttribute('data-action', action);
     let txt = document.createElement('a-text');
-    txt.setAttribute('value', label); txt.setAttribute('align', 'center'); txt.setAttribute('width', '0.85');
-    txt.setAttribute('position', '0 0 0.015'); txt.setAttribute('color', '#FFF');
+    txt.setAttribute('value', label); txt.setAttribute('align', 'center'); txt.setAttribute('width', '0.6');
+    txt.setAttribute('position', '0 0 0.012'); txt.setAttribute('color', '#FFF');
     btn.appendChild(txt);
   }
 
@@ -217,10 +239,12 @@
     spawnTree(scene, -6, -5); spawnTree(scene, 6, -6); spawnTree(scene, -9, -12); spawnTree(scene, 8, -13);
     spawnTree(scene, -12, 2); spawnTree(scene, 11, 3); spawnTree(scene, -5, 9); spawnTree(scene, 7, 10);
 
-    ['leftArm', 'rightArm'].forEach(id => {
-      let arm = document.createElement('a-cylinder');
-      arm.setAttribute('id', id); arm.setAttribute('radius', '0.055'); arm.setAttribute('color', '#8D5524'); arm.setAttribute('rotation', '90 0 0');
-      scene.appendChild(arm);
+    // Fixed Arm Containers (Properly points along Z-axis from shoulder to hand)
+    [['leftArmWrap', 'leftArmMesh'], ['rightArmWrap', 'rightArmMesh']].forEach(([wId, mId]) => {
+      let wrap = document.createElement('a-entity'); wrap.setAttribute('id', wId);
+      let mesh = document.createElement('a-cylinder'); mesh.setAttribute('id', mId);
+      mesh.setAttribute('radius', '0.048'); mesh.setAttribute('color', '#8D5524'); mesh.setAttribute('rotation', '90 0 0');
+      wrap.appendChild(mesh); scene.appendChild(wrap);
     });
 
     let rig = document.createElement('a-entity');
@@ -228,21 +252,23 @@
     let cam = document.createElement('a-camera'); cam.setAttribute('position', '0 1.6 0');
 
     let lH = document.createElement('a-entity'); lH.setAttribute('id', 'leftHand'); lH.setAttribute('oculus-touch-controls', 'hand: left');
-    let lS = document.createElement('a-sphere'); lS.setAttribute('radius', '0.08'); lS.setAttribute('color', '#8D5524'); lH.appendChild(lS);
+    let lS = document.createElement('a-sphere'); lS.setAttribute('radius', '0.075'); lS.setAttribute('color', '#8D5524'); lH.appendChild(lS);
 
-    let menu = document.createElement('a-entity');
-    menu.setAttribute('position', '0 0.22 -0.05'); menu.setAttribute('rotation', '-25 25 0');
-    addBox(menu, '0 0 0', [0.38, 0.44, 0.015], '#1E1E1E');
-    addMenuBtn(menu, 0.16, 'SPAWN NPC', '#2E7D32', 'spawn-npc');
-    addMenuBtn(menu, 0.08, 'PISTOL', '#1565C0', 'gun-pistol');
-    addMenuBtn(menu, 0.00, 'SHOTGUN', '#EF6C00', 'gun-shotgun');
-    addMenuBtn(menu, -0.08, 'HIDE GUN', '#555555', 'gun-none');
-    addMenuBtn(menu, -0.16, 'CLEAR NPCS', '#C62828', 'clear-npc');
+    // Compact Wrist Menu (Press X or Y on Left Controller to Open/Close)
+    let menu = document.createElement('a-entity'); menu.setAttribute('id', 'wristMenu');
+    menu.setAttribute('position', '0.06 0.16 -0.04'); menu.setAttribute('rotation', '-30 35 0');
+    addBox(menu, '0 0 0', [0.27, 0.36, 0.01], '#1E1E1E');
+    addMenuBtn(menu, 0.14, 'SPAWN NPC', '#2E7D32', 'spawn-npc');
+    addMenuBtn(menu, 0.085, 'PISTOL', '#1565C0', 'gun-pistol');
+    addMenuBtn(menu, 0.03, 'SHOTGUN', '#EF6C00', 'gun-shotgun');
+    addMenuBtn(menu, -0.025, 'HIDE GUN', '#555555', 'gun-none');
+    addMenuBtn(menu, -0.08, 'CLEAR NPCS', '#C62828', 'clear-npc');
+    addMenuBtn(menu, -0.135, 'CLOSE (X/Y)', '#333333', 'close-menu');
     lH.appendChild(menu);
 
     let rH = document.createElement('a-entity'); rH.setAttribute('id', 'rightHand'); rH.setAttribute('oculus-touch-controls', 'hand: right');
     rH.setAttribute('vr-gun', ''); rH.setAttribute('raycaster', 'objects: .collidable; showLine: true; lineColor: red');
-    let rS = document.createElement('a-sphere'); rS.setAttribute('radius', '0.08'); rS.setAttribute('color', '#8D5524'); rH.appendChild(rS);
+    let rS = document.createElement('a-sphere'); rS.setAttribute('radius', '0.075'); rS.setAttribute('color', '#8D5524'); rH.appendChild(rS);
 
     let pistol = document.createElement('a-entity'); pistol.setAttribute('id', 'pistolModel'); pistol.setAttribute('visible', 'true'); pistol.setAttribute('position', '0 -0.02 -0.1');
     addBox(pistol, '0 0 0', [0.05, 0.07, 0.25], '#222');
